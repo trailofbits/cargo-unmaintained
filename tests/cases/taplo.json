@@ -39,12 +39,6 @@
     "version": "3.0.1"
   },
   {
-    "name": "hermit-abi",
-    "outdated_deps": [],
-    "repo_status": "Unassociated",
-    "version": "0.1.19"
-  },
-  {
     "name": "lazy_static",
     "outdated_deps": [],
     "repo_status": "Archived",
