@@ -55,13 +55,6 @@ impl Progress {
         self.finished = true;
     }
 
-    pub fn newline(&mut self) {
-        if self.newline_needed {
-            eprintln!();
-        }
-        self.newline_needed = false;
-    }
-
     fn draw(&mut self, msg: &str) {
         let width_n = self.width_n;
         let width_msg = self.width_msg;
@@ -75,5 +68,12 @@ impl Progress {
         eprint!("{formatted_msg}{:width_to_overwrite$}\r", "");
         self.width_prev = formatted_msg.len();
         self.newline_needed = true;
+    }
+
+    pub fn newline(&mut self) {
+        if self.newline_needed {
+            eprintln!();
+        }
+        self.newline_needed = false;
     }
 }

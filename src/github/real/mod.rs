@@ -78,6 +78,14 @@ impl super::Github for Impl {
     }
 }
 
+fn match_github_url(url: Url<'_>) -> Result<(Url<'_>, &str, &str)> {
+    let Some(github_repo) = GithubRepo::from_url(url) else {
+        bail!("failed to match GitHub url: {url}");
+    };
+
+    Ok((github_repo.url, github_repo.owner, github_repo.repo))
+}
+
 fn repository(owner: &str, repo: &str) -> Result<Option<Rc<serde_json::Value>>> {
     REPOSITORY_CACHE.with_borrow_mut(|repository_cache| {
         let key = format!("{owner}/{repo}");
@@ -101,14 +109,6 @@ fn repository(owner: &str, repo: &str) -> Result<Option<Rc<serde_json::Value>>> 
 
 fn repository_uncached(owner: &str, repo: &str) -> Result<serde_json::Value> {
     call_api(owner, repo, None, &[])
-}
-
-fn match_github_url(url: Url<'_>) -> Result<(Url<'_>, &str, &str)> {
-    let Some(github_repo) = GithubRepo::from_url(url) else {
-        bail!("failed to match GitHub url: {url}");
-    };
-
-    Ok((github_repo.url, github_repo.owner, github_repo.repo))
 }
 
 fn call_api(

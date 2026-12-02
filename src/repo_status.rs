@@ -18,6 +18,15 @@ pub enum RepoStatus<'a, T> {
 }
 
 impl<'a, T> RepoStatus<'a, T> {
+    #[allow(dead_code)]
+    pub fn is_success(&self) -> bool {
+        self.as_success().is_some()
+    }
+
+    pub fn is_failure(&self) -> bool {
+        self.as_success().is_none()
+    }
+
     pub fn as_success(&self) -> Option<(Url<'a>, &T)> {
         match self {
             Self::Uncloneable(_)
@@ -27,15 +36,6 @@ impl<'a, T> RepoStatus<'a, T> {
             | Self::Archived(_) => None,
             Self::Success(url, value) => Some((*url, value)),
         }
-    }
-
-    #[allow(dead_code)]
-    pub fn is_success(&self) -> bool {
-        self.as_success().is_some()
-    }
-
-    pub fn is_failure(&self) -> bool {
-        self.as_success().is_none()
     }
 
     pub fn erase_url(self) -> RepoStatus<'static, T> {
@@ -64,6 +64,11 @@ impl<'a, T> RepoStatus<'a, T> {
         }
     }
 
+    #[allow(clippy::panic)]
+    pub fn map_failure<U>(self) -> RepoStatus<'a, U> {
+        self.map(|_| panic!("unexpected `RepoStatus::Success`"))
+    }
+
     pub fn map<U>(self, f: impl Fn(T) -> U) -> RepoStatus<'a, U> {
         match self {
             Self::Uncloneable(url) => RepoStatus::Uncloneable(url),
@@ -73,11 +78,6 @@ impl<'a, T> RepoStatus<'a, T> {
             Self::Nonexistent(url) => RepoStatus::Nonexistent(url),
             Self::Archived(url) => RepoStatus::Archived(url),
         }
-    }
-
-    #[allow(clippy::panic)]
-    pub fn map_failure<U>(self) -> RepoStatus<'a, U> {
-        self.map(|_| panic!("unexpected `RepoStatus::Success`"))
     }
 }
 
@@ -99,36 +99,6 @@ impl<'a, T, E> RepoStatus<'a, Result<T, E>> {
 const SATURATION_MULTIPLIER: u64 = 3;
 
 impl RepoStatus<'_, u64> {
-    pub fn color(&self) -> Option<Color> {
-        let age = match self {
-            // smoelius: `Uncloneable` and `Unnamed` default to yellow.
-            Self::Uncloneable(_) | Self::Unnamed => {
-                return Some(Color::Rgb(u8::MAX, u8::MAX, 0));
-            }
-            Self::Success(_, age) => age,
-            // smoelius: `Unassociated`, `Nonexistent`, and `Archived` default to red.
-            Self::Unassociated(_) | Self::Nonexistent(_) | Self::Archived(_) => {
-                return Some(Color::Rgb(u8::MAX, 0, 0));
-            }
-        };
-        let age_in_days = age / SECS_PER_DAY;
-        let Some(max_age_excess) = age_in_days.checked_sub(opts::get().max_age) else {
-            // smoelius: `age_in_days` should be at least `max_age`. Otherwise, why are we here?
-            debug_assert!(false);
-            return None;
-        };
-        let subtrahend_u64 = if opts::get().max_age == 0 {
-            u64::MAX
-        } else {
-            (max_age_excess * u64::from(u8::MAX)) / (SATURATION_MULTIPLIER * opts::get().max_age)
-        };
-        Some(Color::Rgb(
-            u8::MAX,
-            u8::MAX.saturating_sub(u8::try_from(subtrahend_u64).unwrap_or(u8::MAX)),
-            0,
-        ))
-    }
-
     #[cfg_attr(dylint_lib = "try_io_result", allow(try_io_result))]
     pub fn write(&self, stream: &mut impl WriteColor) -> std::io::Result<()> {
         match self {
@@ -163,6 +133,36 @@ impl RepoStatus<'_, u64> {
                 Ok(())
             }
         }
+    }
+
+    pub fn color(&self) -> Option<Color> {
+        let age = match self {
+            // smoelius: `Uncloneable` and `Unnamed` default to yellow.
+            Self::Uncloneable(_) | Self::Unnamed => {
+                return Some(Color::Rgb(u8::MAX, u8::MAX, 0));
+            }
+            Self::Success(_, age) => age,
+            // smoelius: `Unassociated`, `Nonexistent`, and `Archived` default to red.
+            Self::Unassociated(_) | Self::Nonexistent(_) | Self::Archived(_) => {
+                return Some(Color::Rgb(u8::MAX, 0, 0));
+            }
+        };
+        let age_in_days = age / SECS_PER_DAY;
+        let Some(max_age_excess) = age_in_days.checked_sub(opts::get().max_age) else {
+            // smoelius: `age_in_days` should be at least `max_age`. Otherwise, why are we here?
+            debug_assert!(false);
+            return None;
+        };
+        let subtrahend_u64 = if opts::get().max_age == 0 {
+            u64::MAX
+        } else {
+            (max_age_excess * u64::from(u8::MAX)) / (SATURATION_MULTIPLIER * opts::get().max_age)
+        };
+        Some(Color::Rgb(
+            u8::MAX,
+            u8::MAX.saturating_sub(u8::try_from(subtrahend_u64).unwrap_or(u8::MAX)),
+            0,
+        ))
     }
 }
 

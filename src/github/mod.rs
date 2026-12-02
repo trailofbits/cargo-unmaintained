@@ -8,17 +8,6 @@ static GITHUB_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^https://github\.com/([^/?#]+)/([^/?#]+?)(?:\.git)?(?:[/#?]|$)").unwrap()
 });
 
-/// Extracts `(owner, repo)` from a Github URL.
-/// Returns `None` if the URL does not match `https://github.com/{owner}/{repo}`.
-pub(crate) fn parse_github_url(url: &str) -> Option<(&str, &str)> {
-    let captures = GITHUB_RE.captures(url)?;
-    #[allow(clippy::unwrap_used)]
-    let owner = captures.get(1).unwrap().as_str();
-    #[allow(clippy::unwrap_used)]
-    let repo = captures.get(2).unwrap().as_str();
-    Some((owner, repo))
-}
-
 /// A Github repository extracted from a package URL.
 pub(crate) struct GithubRepo<'a> {
     pub url: Url<'a>,
@@ -35,6 +24,17 @@ impl<'a> GithubRepo<'a> {
             repo,
         })
     }
+}
+
+/// Extracts `(owner, repo)` from a Github URL.
+/// Returns `None` if the URL does not match `https://github.com/{owner}/{repo}`.
+pub(crate) fn parse_github_url(url: &str) -> Option<(&str, &str)> {
+    let captures = GITHUB_RE.captures(url)?;
+    #[allow(clippy::unwrap_used)]
+    let owner = captures.get(1).unwrap().as_str();
+    #[allow(clippy::unwrap_used)]
+    let repo = captures.get(2).unwrap().as_str();
+    Some((owner, repo))
 }
 
 pub(crate) fn canonical_github_url(url: Url<'_>) -> Url<'_> {
