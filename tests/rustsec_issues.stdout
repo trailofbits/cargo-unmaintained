@@ -168,6 +168,8 @@ basic-toml...found
 anymap...not found
 anymap3...not found
 pin-utils...found
+ignoring `https://codeberg.org/bodil/smartstring` from `https://github.com/rustsec/advisory-db/issues/3694`
+smartstring...found
 not found (101)
     term                     https://github.com/rustsec/advisory-db/issues/134 
     termcolor                https://github.com/rustsec/advisory-db/issues/173 
@@ -270,7 +272,7 @@ not found (101)
     toml                     https://github.com/rustsec/advisory-db/issues/3286
     anymap                   https://github.com/rustsec/advisory-db/issues/3300
     anymap3                  https://github.com/rustsec/advisory-db/issues/3300
-found (43)
+found (44)
     chan                     https://github.com/rustsec/advisory-db/issues/173 
     rust-crypto              https://github.com/rustsec/advisory-db/issues/173 
     sodiumoxide              https://github.com/rustsec/advisory-db/issues/173 
@@ -314,3 +316,4 @@ found (43)
     structopt                https://github.com/rustsec/advisory-db/issues/2975
     basic-toml               https://github.com/rustsec/advisory-db/issues/3286
     pin-utils                https://github.com/rustsec/advisory-db/issues/3314
+    smartstring              https://github.com/rustsec/advisory-db/issues/3694
