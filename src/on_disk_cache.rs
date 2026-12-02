@@ -263,41 +263,6 @@ impl Cache {
         Ok(())
     }
 
-    fn entry(&mut self, pkg: &Package) -> Result<Entry> {
-        if !self.entries.contains_key(&pkg.name) {
-            let path_buf = self.entries_dir().join(pkg.name.as_str());
-            let contents = read_to_string_wc(&path_buf)?;
-            let entry = serde_json::from_str::<Entry>(&contents)?;
-            ensure!(
-                pkg.repository.as_ref() == Some(&entry.named_url),
-                "`pkg.repository` and `entry.named_url` differ"
-            );
-            self.entries.insert(pkg.name.clone(), entry);
-        }
-        #[allow(clippy::unwrap_used)]
-        Ok(self.entries.get(&pkg.name).cloned().unwrap())
-    }
-
-    fn repository_is_current(&mut self, url: &str) -> Result<bool> {
-        self.repository_timestamp(url).and_then(|timestamp| {
-            let duration = SystemTime::now().duration_since_wc(timestamp)?;
-            Ok(duration.as_secs() < self.refresh_age * SECS_PER_DAY)
-        })
-    }
-
-    fn repository_timestamp(&mut self, url: &str) -> Result<SystemTime> {
-        let digest = url_digest(url);
-        if !self.repository_timestamps.contains_key(&digest) {
-            let path_buf = self.repository_timestamps_dir().join(url_digest(url));
-            let contents = read_to_string_wc(&path_buf)?;
-            let secs = u64::from_str(&contents)?;
-            let timestamp = SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
-            self.repository_timestamps.insert(digest.clone(), timestamp);
-        }
-        #[allow(clippy::unwrap_used)]
-        Ok(*self.repository_timestamps.get(&digest).unwrap())
-    }
-
     pub fn fetch_versions(&mut self, name: &str) -> Result<Vec<Version>> {
         // smoelius: Ignore any errors that may occur while reading/deserializing.
         if let Ok(versions) = self.versions(name)
@@ -350,22 +315,6 @@ impl Cache {
         Ok(self.versions_with_timestamps.get(name).cloned().unwrap())
     }
 
-    fn write_entry(&self, pkg_name: &str, entry: &Entry) -> Result<()> {
-        create_dir_all_wc(self.entries_dir())?;
-        let path_buf = self.entries_dir().join(pkg_name);
-        let json = serde_json::to_string_pretty(entry)?;
-        write_wc(&path_buf, json)?;
-        Ok(())
-    }
-
-    fn write_repository_timestamp(&self, digest: &str, timestamp: SystemTime) -> Result<()> {
-        create_dir_all_wc(self.repository_timestamps_dir())?;
-        let path_buf = self.repository_timestamps_dir().join(digest);
-        let duration = timestamp.duration_since_wc(SystemTime::UNIX_EPOCH)?;
-        write_wc(&path_buf, duration.as_secs().to_string())?;
-        Ok(())
-    }
-
     fn write_versions(&self, name: &str, versions: &[Version]) -> Result<()> {
         create_dir_all_wc(self.versions_dir())?;
         let path_buf = self.versions_dir().join(name);
@@ -382,12 +331,67 @@ impl Cache {
         Ok(())
     }
 
-    fn entries_dir(&self) -> PathBuf {
-        self.base_dir().join("entries")
+    fn versions_dir(&self) -> PathBuf {
+        self.base_dir().join("versions")
+    }
+
+    fn versions_timestamps_dir(&self) -> PathBuf {
+        self.base_dir().join("versions_timestamps")
+    }
+
+    fn entry(&mut self, pkg: &Package) -> Result<Entry> {
+        if !self.entries.contains_key(&pkg.name) {
+            let path_buf = self.entries_dir().join(pkg.name.as_str());
+            let contents = read_to_string_wc(&path_buf)?;
+            let entry = serde_json::from_str::<Entry>(&contents)?;
+            ensure!(
+                pkg.repository.as_ref() == Some(&entry.named_url),
+                "`pkg.repository` and `entry.named_url` differ"
+            );
+            self.entries.insert(pkg.name.clone(), entry);
+        }
+        #[allow(clippy::unwrap_used)]
+        Ok(self.entries.get(&pkg.name).cloned().unwrap())
+    }
+
+    fn repository_is_current(&mut self, url: &str) -> Result<bool> {
+        self.repository_timestamp(url).and_then(|timestamp| {
+            let duration = SystemTime::now().duration_since_wc(timestamp)?;
+            Ok(duration.as_secs() < self.refresh_age * SECS_PER_DAY)
+        })
+    }
+
+    fn repository_timestamp(&mut self, url: &str) -> Result<SystemTime> {
+        let digest = url_digest(url);
+        if !self.repository_timestamps.contains_key(&digest) {
+            let path_buf = self.repository_timestamps_dir().join(url_digest(url));
+            let contents = read_to_string_wc(&path_buf)?;
+            let secs = u64::from_str(&contents)?;
+            let timestamp = SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
+            self.repository_timestamps.insert(digest.clone(), timestamp);
+        }
+        #[allow(clippy::unwrap_used)]
+        Ok(*self.repository_timestamps.get(&digest).unwrap())
     }
 
     fn repositories_dir(&self) -> PathBuf {
         self.base_dir().join("repositories")
+    }
+
+    fn write_entry(&self, pkg_name: &str, entry: &Entry) -> Result<()> {
+        create_dir_all_wc(self.entries_dir())?;
+        let path_buf = self.entries_dir().join(pkg_name);
+        let json = serde_json::to_string_pretty(entry)?;
+        write_wc(&path_buf, json)?;
+        Ok(())
+    }
+
+    fn write_repository_timestamp(&self, digest: &str, timestamp: SystemTime) -> Result<()> {
+        create_dir_all_wc(self.repository_timestamps_dir())?;
+        let path_buf = self.repository_timestamps_dir().join(digest);
+        let duration = timestamp.duration_since_wc(SystemTime::UNIX_EPOCH)?;
+        write_wc(&path_buf, duration.as_secs().to_string())?;
+        Ok(())
     }
 
     // smoelius: FIXME: Rename this directory to "repository_timestamps".
@@ -395,12 +399,8 @@ impl Cache {
         self.base_dir().join("timestamps")
     }
 
-    fn versions_dir(&self) -> PathBuf {
-        self.base_dir().join("versions")
-    }
-
-    fn versions_timestamps_dir(&self) -> PathBuf {
-        self.base_dir().join("versions_timestamps")
+    fn entries_dir(&self) -> PathBuf {
+        self.base_dir().join("entries")
     }
 
     fn base_dir(&self) -> PathBuf {

@@ -8,26 +8,6 @@ static RE: LazyLock<Regex> =
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct Url<'a>(&'a str);
 
-impl<'a> Url<'a> {
-    pub(crate) fn as_str(&self) -> &'a str {
-        self.0
-    }
-
-    pub(crate) fn leak(self) -> Url<'static> {
-        Url(self.0.to_owned().leak())
-    }
-
-    #[allow(clippy::unwrap_used)]
-    pub(crate) fn shorten(self) -> Option<Self> {
-        RE.captures(self.0)
-            .map(|captures| captures.get(0).unwrap().as_str().into())
-    }
-
-    pub(crate) fn trim_trailing_slash(self) -> Self {
-        self.0.strip_suffix('/').map_or(self, Self::from)
-    }
-}
-
 impl std::fmt::Display for Url<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.as_str().fmt(f)
@@ -62,4 +42,24 @@ pub(crate) fn urls(pkg: &cargo_metadata::Package) -> impl IntoIterator<Item = Ur
     }
 
     urls
+}
+
+impl<'a> Url<'a> {
+    pub(crate) fn as_str(&self) -> &'a str {
+        self.0
+    }
+
+    pub(crate) fn leak(self) -> Url<'static> {
+        Url(self.0.to_owned().leak())
+    }
+
+    pub(crate) fn trim_trailing_slash(self) -> Self {
+        self.0.strip_suffix('/').map_or(self, Self::from)
+    }
+
+    #[allow(clippy::unwrap_used)]
+    pub(crate) fn shorten(self) -> Option<Self> {
+        RE.captures(self.0)
+            .map(|captures| captures.get(0).unwrap().as_str().into())
+    }
 }
