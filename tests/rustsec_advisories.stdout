@@ -1,4 +1,4 @@
-257 advisories for unmaintained packages
+259 advisories for unmaintained packages
 jwt...found
 lz4-compress...found
 serial...not found
@@ -297,6 +297,7 @@ rustls-pemfile...found
 bincode...found
 libsecp256k1...found
 zip-extract...found
+cargo-component...found
 tokio-uds...found
 tokio-threadpool...found
 tokio-sync...found
@@ -387,6 +388,7 @@ chrono...recently updated
 chrono-tz...found
 chrono-tz-build...found
 wavers...found
+cap-async-std...found
 not found - error (14)
     block-cipher-trait        https://rustsec.org/advisories/RUSTSEC-2020-0018.html
     block-cipher              https://rustsec.org/advisories/RUSTSEC-2020-0057.html
@@ -470,7 +472,7 @@ not found - other (53)
     gumdrop                   https://rustsec.org/advisories/RUSTSEC-2026-0214.html
     smallstr                  https://rustsec.org/advisories/RUSTSEC-2026-0215.html
     clear_on_drop             https://rustsec.org/advisories/RUSTSEC-2026-0283.html
-found (178)
+found (180)
     jwt                       https://rustsec.org/advisories/RUSTSEC-2016-0007.html
     lz4-compress              https://rustsec.org/advisories/RUSTSEC-2017-0007.html
     tempdir                   https://rustsec.org/advisories/RUSTSEC-2018-0017.html
@@ -590,6 +592,7 @@ found (178)
     bincode                   https://rustsec.org/advisories/RUSTSEC-2025-0141.html
     libsecp256k1              https://rustsec.org/advisories/RUSTSEC-2025-0161.html
     zip-extract               https://rustsec.org/advisories/RUSTSEC-2025-0172.html
+    cargo-component           https://rustsec.org/advisories/RUSTSEC-2025-0174.html
     tokio-uds                 https://rustsec.org/advisories/RUSTSEC-2026-0050.html
     tokio-threadpool          https://rustsec.org/advisories/RUSTSEC-2026-0051.html
     tokio-sync                https://rustsec.org/advisories/RUSTSEC-2026-0052.html
@@ -649,8 +652,9 @@ found (178)
     chrono-tz                 https://rustsec.org/advisories/RUSTSEC-2026-0555.html
     chrono-tz-build           https://rustsec.org/advisories/RUSTSEC-2026-0559.html
     wavers                    https://rustsec.org/advisories/RUSTSEC-2026-0623.html
+    cap-async-std             https://rustsec.org/advisories/RUSTSEC-2026-0627.html
 ---
-As of 2026-12-01, the RustSec Advisory Database contains 257 active advisories for unmaintained packages. Using the above conditions, `cargo-unmaintained` automatically identifies 178 (69%) of them. These results can be reproduced by running the [`rustsec_advisories`] example within this repository.
+As of 2026-12-02, the RustSec Advisory Database contains 259 active advisories for unmaintained packages. Using the above conditions, `cargo-unmaintained` automatically identifies 180 (69%) of them. These results can be reproduced by running the [`rustsec_advisories`] example within this repository.
 ---
 - Of the 79 packages in the RustSec Advisory Database _not_ identified by `cargo-unmaintained`:
   - 14 do not build
