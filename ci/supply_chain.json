@@ -124,20 +124,6 @@
         "name": "Michal 'vorner' Vaner"
       }
     ],
-    "arrayvec": [
-      {
-        "id": 356,
-        "kind": "user",
-        "login": "bluss",
-        "name": "bluss"
-      },
-      {
-        "id": 362,
-        "kind": "team",
-        "login": "github:rust-bus:maintainers",
-        "name": "maintainers"
-      }
-    ],
     "async-compression": [
       {
         "id": 782,
@@ -294,14 +280,6 @@
         "kind": "user",
         "login": "fitzgen",
         "name": "Nick Fitzgerald"
-      }
-    ],
-    "byteorder": [
-      {
-        "id": 189,
-        "kind": "user",
-        "login": "BurntSushi",
-        "name": "Andrew Gallant"
       }
     ],
     "bytes": [
@@ -666,38 +644,6 @@
         "name": "Sam Reis"
       }
     ],
-    "crossbeam": [
-      {
-        "id": 1,
-        "kind": "user",
-        "login": "alexcrichton",
-        "name": "Alex Crichton"
-      },
-      {
-        "id": 2347,
-        "kind": "user",
-        "login": "jeehoonkang",
-        "name": "Jeehoon Kang"
-      },
-      {
-        "id": 2356,
-        "kind": "team",
-        "login": "github:crossbeam-rs:admins",
-        "name": "admins"
-      },
-      {
-        "id": 2495,
-        "kind": "user",
-        "login": "aturon",
-        "name": "Aaron Turon"
-      },
-      {
-        "id": 33035,
-        "kind": "user",
-        "login": "taiki-e",
-        "name": "Taiki Endo"
-      }
-    ],
     "crossbeam-channel": [
       {
         "id": 2347,
@@ -705,78 +651,6 @@
         "login": "jeehoonkang",
         "name": "Jeehoon Kang"
       },
-      {
-        "id": 2356,
-        "kind": "team",
-        "login": "github:crossbeam-rs:admins",
-        "name": "admins"
-      },
-      {
-        "id": 2915,
-        "kind": "user",
-        "login": "Amanieu",
-        "name": "Amanieu d'Antras"
-      },
-      {
-        "id": 33035,
-        "kind": "user",
-        "login": "taiki-e",
-        "name": "Taiki Endo"
-      }
-    ],
-    "crossbeam-deque": [
-      {
-        "id": 2347,
-        "kind": "user",
-        "login": "jeehoonkang",
-        "name": "Jeehoon Kang"
-      },
-      {
-        "id": 2356,
-        "kind": "team",
-        "login": "github:crossbeam-rs:admins",
-        "name": "admins"
-      },
-      {
-        "id": 2915,
-        "kind": "user",
-        "login": "Amanieu",
-        "name": "Amanieu d'Antras"
-      },
-      {
-        "id": 33035,
-        "kind": "user",
-        "login": "taiki-e",
-        "name": "Taiki Endo"
-      }
-    ],
-    "crossbeam-epoch": [
-      {
-        "id": 2347,
-        "kind": "user",
-        "login": "jeehoonkang",
-        "name": "Jeehoon Kang"
-      },
-      {
-        "id": 2356,
-        "kind": "team",
-        "login": "github:crossbeam-rs:admins",
-        "name": "admins"
-      },
-      {
-        "id": 2915,
-        "kind": "user",
-        "login": "Amanieu",
-        "name": "Amanieu d'Antras"
-      },
-      {
-        "id": 33035,
-        "kind": "user",
-        "login": "taiki-e",
-        "name": "Taiki Endo"
-      }
-    ],
-    "crossbeam-queue": [
       {
         "id": 2356,
         "kind": "team",
@@ -956,14 +830,6 @@
         "kind": "user",
         "login": "yaahc",
         "name": "Jane Losare-Lusby"
-      }
-    ],
-    "dua-core": [
-      {
-        "id": 980,
-        "kind": "user",
-        "login": "Byron",
-        "name": "Sebastian Thiel"
       }
     ],
     "dunce": [
@@ -1376,7 +1242,7 @@
         "name": "Sebastian Thiel"
       }
     ],
-    "gix-dir": [
+    "gix-discover": [
       {
         "id": 980,
         "kind": "user",
@@ -1384,7 +1250,7 @@
         "name": "Sebastian Thiel"
       }
     ],
-    "gix-discover": [
+    "gix-encoding": [
       {
         "id": 980,
         "kind": "user",
@@ -1441,14 +1307,6 @@
       }
     ],
     "gix-ignore": [
-      {
-        "id": 980,
-        "kind": "user",
-        "login": "Byron",
-        "name": "Sebastian Thiel"
-      }
-    ],
-    "gix-imara-diff": [
       {
         "id": 980,
         "kind": "user",
@@ -1624,14 +1482,6 @@
         "name": "Sebastian Thiel"
       }
     ],
-    "gix-status": [
-      {
-        "id": 980,
-        "kind": "user",
-        "login": "Byron",
-        "name": "Sebastian Thiel"
-      }
-    ],
     "gix-submodule": [
       {
         "id": 980,
@@ -1704,14 +1554,6 @@
         "name": "Sebastian Thiel"
       }
     ],
-    "gix-worktree-state": [
-      {
-        "id": 980,
-        "kind": "user",
-        "login": "Byron",
-        "name": "Sebastian Thiel"
-      }
-    ],
     "gix-worktree-stream": [
       {
         "id": 980,
@@ -1756,58 +1598,12 @@
         "name": "Oliver Gould"
       }
     ],
-    "hash32": [
-      {
-        "id": 246,
-        "kind": "user",
-        "login": "japaric",
-        "name": "Jorge Aparicio"
-      },
-      {
-        "id": 2675,
-        "kind": "team",
-        "login": "github:rust-embedded-community:all",
-        "name": "all"
-      },
-      {
-        "id": 26212,
-        "kind": "user",
-        "login": "MabezDev",
-        "name": "Scott Mabin"
-      }
-    ],
     "hashbrown": [
       {
         "id": 55123,
         "kind": "user",
         "login": "rust-lang-owner",
         "name": null
-      }
-    ],
-    "heapless": [
-      {
-        "id": 246,
-        "kind": "user",
-        "login": "japaric",
-        "name": "Jorge Aparicio"
-      },
-      {
-        "id": 513,
-        "kind": "user",
-        "login": "adamgreig",
-        "name": "Adam Greig"
-      },
-      {
-        "id": 8382,
-        "kind": "team",
-        "login": "github:rust-embedded:libs",
-        "name": "libs"
-      },
-      {
-        "id": 22489,
-        "kind": "user",
-        "login": "korken89",
-        "name": "Emil Fresk"
       }
     ],
     "heck": [
@@ -2130,14 +1926,6 @@
         "kind": "user",
         "login": "cuviper",
         "name": "Josh Stone"
-      }
-    ],
-    "io-close": [
-      {
-        "id": 58881,
-        "kind": "user",
-        "login": "wufz",
-        "name": null
       }
     ],
     "ipnet": [
@@ -3850,20 +3638,6 @@
         "name": "Sean McArthur"
       }
     ],
-    "uluru": [
-      {
-        "id": 5,
-        "kind": "team",
-        "login": "github:servo:cargo-publish",
-        "name": "cargo publish"
-      },
-      {
-        "id": 3788,
-        "kind": "user",
-        "login": "emilio",
-        "name": "Emilio Cobos Álvarez"
-      }
-    ],
     "unicode-bom": [
       {
         "id": 30471,
@@ -4464,6 +4238,14 @@
         "kind": "user",
         "login": "epage",
         "name": "Ed Page"
+      }
+    ],
+    "winreg": [
+      {
+        "id": 530,
+        "kind": "user",
+        "login": "gentoo90",
+        "name": null
       }
     ],
     "writeable": [
