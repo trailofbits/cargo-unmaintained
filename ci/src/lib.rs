@@ -113,6 +113,9 @@ fn hack_feature_powerset_udeps() {
             "hack",
             "--feature-powerset",
             "--at-least-one-of=crates-index,tame-index",
+            // `tame-index` takes precedence if both backends are enabled, causing dependencies
+            // used only by `crates-index` to appear unused.
+            "--mutually-exclusive-features=crates-index,tame-index",
             // `test-ei` and `test-rustsec` gate only test files, and this check analyzes just the
             // library and binary. Similarly, the purpose of `__use_cargo_run_-p_ci__` is just to
             // direct users to run the `ci` binary. So including those features would only increase
