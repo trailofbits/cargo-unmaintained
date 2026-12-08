@@ -153,7 +153,7 @@ clipboard...found
 badge...found
 orbtk...found
 parity-wasm...found
-rusoto_credential...found
+rusoto_credential...recently updated
 alloc-cortex-m...found
 claim...found
 parity-util-mem...found
@@ -412,7 +412,8 @@ not found - leaf (8)
     bare-metal                https://rustsec.org/advisories/RUSTSEC-2026-0110.html
     owned-alloc               https://rustsec.org/advisories/RUSTSEC-2026-0299.html
     anymap2                   https://rustsec.org/advisories/RUSTSEC-2026-0319.html
-not found - recently-updated (4)
+not found - recently-updated (5)
+    rusoto_credential         https://rustsec.org/advisories/RUSTSEC-2022-0071.html
     tsify-next                https://rustsec.org/advisories/RUSTSEC-2025-0048.html
     google-apis-common        https://rustsec.org/advisories/RUSTSEC-2025-0066.html
     unic-cli                  https://rustsec.org/advisories/RUSTSEC-2025-0087.html
@@ -471,7 +472,7 @@ not found - other (53)
     gumdrop                   https://rustsec.org/advisories/RUSTSEC-2026-0214.html
     smallstr                  https://rustsec.org/advisories/RUSTSEC-2026-0215.html
     clear_on_drop             https://rustsec.org/advisories/RUSTSEC-2026-0283.html
-found (179)
+found (178)
     jwt                       https://rustsec.org/advisories/RUSTSEC-2016-0007.html
     lz4-compress              https://rustsec.org/advisories/RUSTSEC-2017-0007.html
     tempdir                   https://rustsec.org/advisories/RUSTSEC-2018-0017.html
@@ -521,7 +522,6 @@ found (179)
     badge                     https://rustsec.org/advisories/RUSTSEC-2022-0057.html
     orbtk                     https://rustsec.org/advisories/RUSTSEC-2022-0060.html
     parity-wasm               https://rustsec.org/advisories/RUSTSEC-2022-0061.html
-    rusoto_credential         https://rustsec.org/advisories/RUSTSEC-2022-0071.html
     alloc-cortex-m            https://rustsec.org/advisories/RUSTSEC-2022-0073.html
     claim                     https://rustsec.org/advisories/RUSTSEC-2022-0077.html
     parity-util-mem           https://rustsec.org/advisories/RUSTSEC-2022-0080.html
@@ -652,10 +652,10 @@ found (179)
     wavers                    https://rustsec.org/advisories/RUSTSEC-2026-0623.html
     cap-async-std             https://rustsec.org/advisories/RUSTSEC-2026-0627.html
 ---
-As of 2026-12-04, the RustSec Advisory Database contains 258 active advisories for unmaintained packages. Using the above conditions, `cargo-unmaintained` automatically identifies 179 (69%) of them. These results can be reproduced by running the [`rustsec_advisories`] example within this repository.
+As of 2026-12-08, the RustSec Advisory Database contains 258 active advisories for unmaintained packages. Using the above conditions, `cargo-unmaintained` automatically identifies 178 (68%) of them. These results can be reproduced by running the [`rustsec_advisories`] example within this repository.
 ---
-- Of the 79 packages in the RustSec Advisory Database _not_ identified by `cargo-unmaintained`:
+- Of the 80 packages in the RustSec Advisory Database _not_ identified by `cargo-unmaintained`:
   - 14 do not build
   - 8 are existent, unarchived leaves
-  - 4 were updated within the past 365 days
+  - 5 were updated within the past 365 days
   - 53 were not identified for other reasons
