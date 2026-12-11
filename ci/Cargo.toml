@@ -17,7 +17,7 @@ similar-asserts = "2.0"
 supply_chain = "0.2"
 tempfile = "3.27"
 toml_edit = "0.25"
-walkdir = "2.5"
+walkdir = "3.0"
 yaml_serde = "0.10"
 
 testing = { path = "../testing" }
