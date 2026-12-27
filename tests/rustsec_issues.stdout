@@ -21,7 +21,7 @@ ignoring `https://www.reddit.com/r/rust/comments/ga7f56/why_dirs_and_directories
 ignoring `https://www.reddit.com/r/rust/comments/ga7f56/why_dirs_and_directories_repositories_have_been/foyqipp/` from `https://github.com/rustsec/advisory-db/issues/282`
 rust-xcb...not found
 office...found
-crate...not found
+crate...found
 calamine...not found
 ab-glyph...not found
 ignoring `https://gitlab.redox-os.org/redox-os/rusttype/-/issues/148` from `https://github.com/rustsec/advisory-db/issues/867`
@@ -170,7 +170,7 @@ anymap3...not found
 pin-utils...found
 ignoring `https://codeberg.org/bodil/smartstring` from `https://github.com/rustsec/advisory-db/issues/3694`
 smartstring...found
-not found (101)
+not found (100)
     term                     https://github.com/rustsec/advisory-db/issues/134 
     termcolor                https://github.com/rustsec/advisory-db/issues/173 
     term                     https://github.com/rustsec/advisory-db/issues/173 
@@ -184,7 +184,6 @@ not found (101)
     dirs-rs                  https://github.com/rustsec/advisory-db/issues/282 
     dirs-sys-rs              https://github.com/rustsec/advisory-db/issues/282 
     rust-xcb                 https://github.com/rustsec/advisory-db/issues/653 
-    crate                    https://github.com/rustsec/advisory-db/issues/742 
     calamine                 https://github.com/rustsec/advisory-db/issues/742 
     ab-glyph                 https://github.com/rustsec/advisory-db/issues/867 
     destructure_traitobject  https://github.com/rustsec/advisory-db/issues/1088
@@ -272,11 +271,12 @@ not found (101)
     toml                     https://github.com/rustsec/advisory-db/issues/3286
     anymap                   https://github.com/rustsec/advisory-db/issues/3300
     anymap3                  https://github.com/rustsec/advisory-db/issues/3300
-found (44)
+found (45)
     chan                     https://github.com/rustsec/advisory-db/issues/173 
     rust-crypto              https://github.com/rustsec/advisory-db/issues/173 
     sodiumoxide              https://github.com/rustsec/advisory-db/issues/173 
     office                   https://github.com/rustsec/advisory-db/issues/742 
+    crate                    https://github.com/rustsec/advisory-db/issues/742 
     sodiumoxide              https://github.com/rustsec/advisory-db/issues/1090
     serde_cbor               https://github.com/rustsec/advisory-db/issues/1110
     cbor                     https://github.com/rustsec/advisory-db/issues/1110
