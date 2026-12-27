@@ -84,12 +84,6 @@
     "version": "0.17.0"
   },
   {
-    "name": "hermit-abi",
-    "outdated_deps": [],
-    "repo_status": "Archived",
-    "version": "0.3.3"
-  },
-  {
     "name": "humantime",
     "outdated_deps": [],
     "repo_status": "Archived",
@@ -112,12 +106,6 @@
     "outdated_deps": [],
     "repo_status": "Archived",
     "version": "1.4.0"
-  },
-  {
-    "name": "rand_chacha",
-    "outdated_deps": [],
-    "repo_status": "Unassociated",
-    "version": "0.3.1"
   },
   {
     "name": "rusty-fork",
@@ -169,6 +157,12 @@
         "req": "^1.1.0",
         "version_latest": null,
         "version_used": "1.1.0"
+      },
+      {
+        "name": "smallvec",
+        "req": "^1.4.2",
+        "version_latest": null,
+        "version_used": "1.11.2"
       },
       {
         "name": "thiserror",
