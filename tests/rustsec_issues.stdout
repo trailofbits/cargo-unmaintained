@@ -21,7 +21,6 @@ ignoring `https://www.reddit.com/r/rust/comments/ga7f56/why_dirs_and_directories
 ignoring `https://www.reddit.com/r/rust/comments/ga7f56/why_dirs_and_directories_repositories_have_been/foyqipp/` from `https://github.com/rustsec/advisory-db/issues/282`
 rust-xcb...not found
 office...found
-crate...found
 calamine...not found
 ab-glyph...not found
 ignoring `https://gitlab.redox-os.org/redox-os/rusttype/-/issues/148` from `https://github.com/rustsec/advisory-db/issues/867`
@@ -271,12 +270,11 @@ not found (100)
     toml                     https://github.com/rustsec/advisory-db/issues/3286
     anymap                   https://github.com/rustsec/advisory-db/issues/3300
     anymap3                  https://github.com/rustsec/advisory-db/issues/3300
-found (45)
+found (44)
     chan                     https://github.com/rustsec/advisory-db/issues/173 
     rust-crypto              https://github.com/rustsec/advisory-db/issues/173 
     sodiumoxide              https://github.com/rustsec/advisory-db/issues/173 
     office                   https://github.com/rustsec/advisory-db/issues/742 
-    crate                    https://github.com/rustsec/advisory-db/issues/742 
     sodiumoxide              https://github.com/rustsec/advisory-db/issues/1090
     serde_cbor               https://github.com/rustsec/advisory-db/issues/1110
     cbor                     https://github.com/rustsec/advisory-db/issues/1110
