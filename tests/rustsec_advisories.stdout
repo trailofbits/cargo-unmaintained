@@ -369,7 +369,7 @@ sized-chunks...found
 sp-sized-chunks...found
 clear_on_drop...not found
 cosmian_kyber...found
-pqc_kyber...found
+pqc_kyber...recently updated
 unzip...found
 owned-alloc...leaf
 stack-graphs...found
@@ -412,11 +412,12 @@ not found - leaf (8)
     bare-metal                https://rustsec.org/advisories/RUSTSEC-2026-0110.html
     owned-alloc               https://rustsec.org/advisories/RUSTSEC-2026-0299.html
     anymap2                   https://rustsec.org/advisories/RUSTSEC-2026-0319.html
-not found - recently-updated (5)
+not found - recently-updated (6)
     rusoto_credential         https://rustsec.org/advisories/RUSTSEC-2022-0071.html
     tsify-next                https://rustsec.org/advisories/RUSTSEC-2025-0048.html
     google-apis-common        https://rustsec.org/advisories/RUSTSEC-2025-0066.html
     unic-cli                  https://rustsec.org/advisories/RUSTSEC-2025-0087.html
+    pqc_kyber                 https://rustsec.org/advisories/RUSTSEC-2026-0289.html
     chrono                    https://rustsec.org/advisories/RUSTSEC-2026-0543.html
 not found - other (52)
     serial                    https://rustsec.org/advisories/RUSTSEC-2017-0008.html
@@ -471,7 +472,7 @@ not found - other (52)
     ttf-parser                https://rustsec.org/advisories/RUSTSEC-2026-0192.html
     gumdrop                   https://rustsec.org/advisories/RUSTSEC-2026-0214.html
     clear_on_drop             https://rustsec.org/advisories/RUSTSEC-2026-0283.html
-found (179)
+found (178)
     jwt                       https://rustsec.org/advisories/RUSTSEC-2016-0007.html
     lz4-compress              https://rustsec.org/advisories/RUSTSEC-2017-0007.html
     tempdir                   https://rustsec.org/advisories/RUSTSEC-2018-0017.html
@@ -635,7 +636,6 @@ found (179)
     sized-chunks              https://rustsec.org/advisories/RUSTSEC-2026-0251.html
     sp-sized-chunks           https://rustsec.org/advisories/RUSTSEC-2026-0270.html
     cosmian_kyber             https://rustsec.org/advisories/RUSTSEC-2026-0287.html
-    pqc_kyber                 https://rustsec.org/advisories/RUSTSEC-2026-0289.html
     unzip                     https://rustsec.org/advisories/RUSTSEC-2026-0296.html
     stack-graphs              https://rustsec.org/advisories/RUSTSEC-2026-0303.html
     zvariant                  https://rustsec.org/advisories/RUSTSEC-2026-0370.html
@@ -652,10 +652,10 @@ found (179)
     wavers                    https://rustsec.org/advisories/RUSTSEC-2026-0623.html
     cap-async-std             https://rustsec.org/advisories/RUSTSEC-2026-0627.html
 ---
-As of 2026-12-27, the RustSec Advisory Database contains 258 active advisories for unmaintained packages. Using the above conditions, `cargo-unmaintained` automatically identifies 179 (69%) of them. These results can be reproduced by running the [`rustsec_advisories`] example within this repository.
+As of 2026-12-27, the RustSec Advisory Database contains 258 active advisories for unmaintained packages. Using the above conditions, `cargo-unmaintained` automatically identifies 178 (68%) of them. These results can be reproduced by running the [`rustsec_advisories`] example within this repository.
 ---
-- Of the 79 packages in the RustSec Advisory Database _not_ identified by `cargo-unmaintained`:
+- Of the 80 packages in the RustSec Advisory Database _not_ identified by `cargo-unmaintained`:
   - 14 do not build
   - 8 are existent, unarchived leaves
-  - 5 were updated within the past 365 days
+  - 6 were updated within the past 365 days
   - 52 were not identified for other reasons
