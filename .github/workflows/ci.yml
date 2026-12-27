@@ -123,6 +123,10 @@ jobs:
       - name: Test
         run: |
           if [[ '${{ matrix.test }}' = 'ci' ]]; then
+            if [[ "$RUNNER_OS" == Windows ]]; then
+              # Keep MSVC import library paths below MAX_PATH.
+              export DYLINT_LIBRARIES_DIR="$RUNNER_TEMP/dylint"
+            fi
             cargo run -p ci
           else
             cargo test $FEATURES --test ${{ matrix.test }}
