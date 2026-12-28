@@ -127,6 +127,7 @@ roots = [{ path = "mock_github", dependent = true }]
 [workspace.metadata.unmaintained]
 ignore = [
     "cfg-if",
+    "crates_io_api",
     "dashmap",
     "gix-features",
     "kstring",

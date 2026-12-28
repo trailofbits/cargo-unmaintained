@@ -75,12 +75,6 @@
     "version": "0.1.1"
   },
   {
-    "name": "hermit-abi",
-    "outdated_deps": [],
-    "repo_status": "Archived",
-    "version": "0.3.3"
-  },
-  {
     "name": "lazy_static",
     "outdated_deps": [],
     "repo_status": "Archived",
@@ -91,12 +85,6 @@
     "outdated_deps": [],
     "repo_status": "Archived",
     "version": "0.1.0"
-  },
-  {
-    "name": "rand_chacha",
-    "outdated_deps": [],
-    "repo_status": "Unassociated",
-    "version": "0.3.1"
   },
   {
     "name": "rand_os",

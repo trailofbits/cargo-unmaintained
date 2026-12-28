@@ -156,7 +156,7 @@ fn extract_urls(body: &str) -> Vec<&str> {
 static NAME_RES: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     [
         r"^https://crates\.io/(crates/)?(?<name>[0-9A-Za-z_-]*)",
-        r"^https://docs.rs/(?<name>[0-9A-Za-z_-]*)",
+        r"^https://docs\.rs/(?:crate/)?(?<name>[0-9A-Za-z_-]+)",
         r"^https://github\.com/[0-9A-Za-z_-]*/(?<name>[0-9A-Za-z_-]*)",
         r"^https://lib\.rs/crates/(?<name>[0-9A-Za-z_-]*)",
         r"^https://sourcegraph\.com/crates/(?<name>[0-9A-Za-z_-]*)",
@@ -192,4 +192,17 @@ fn is_unmaintained(name: &str) -> Result<bool> {
             Ok(false)
         }
     }
+}
+
+#[test]
+fn docs_rs_package_names() {
+    let issue = "https://github.com/rustsec/advisory-db/issues/742";
+    for url in [
+        "https://docs.rs/crate/office/0.8.1/source/src/cfb.rs",
+        "https://docs.rs/office/0.8.1/office/",
+        "https://crates.io/crates/office",
+    ] {
+        assert_eq!(extract_package_name(url, issue), Some("office"), "{url}");
+    }
+    assert_eq!(extract_package_name("https://docsXrs/office", issue), None);
 }
