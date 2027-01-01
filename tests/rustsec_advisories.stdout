@@ -1,4 +1,4 @@
-258 advisories for unmaintained packages
+261 advisories for unmaintained packages
 jwt...found
 lz4-compress...found
 serial...not found
@@ -388,6 +388,9 @@ chrono-tz...found
 chrono-tz-build...found
 wavers...found
 cap-async-std...found
+cggmp21...found
+psutil...found
+http-types...found
 not found - error (14)
     block-cipher-trait        https://rustsec.org/advisories/RUSTSEC-2020-0018.html
     block-cipher              https://rustsec.org/advisories/RUSTSEC-2020-0057.html
@@ -472,7 +475,7 @@ not found - other (52)
     ttf-parser                https://rustsec.org/advisories/RUSTSEC-2026-0192.html
     gumdrop                   https://rustsec.org/advisories/RUSTSEC-2026-0214.html
     clear_on_drop             https://rustsec.org/advisories/RUSTSEC-2026-0283.html
-found (178)
+found (181)
     jwt                       https://rustsec.org/advisories/RUSTSEC-2016-0007.html
     lz4-compress              https://rustsec.org/advisories/RUSTSEC-2017-0007.html
     tempdir                   https://rustsec.org/advisories/RUSTSEC-2018-0017.html
@@ -651,8 +654,11 @@ found (178)
     chrono-tz-build           https://rustsec.org/advisories/RUSTSEC-2026-0559.html
     wavers                    https://rustsec.org/advisories/RUSTSEC-2026-0623.html
     cap-async-std             https://rustsec.org/advisories/RUSTSEC-2026-0627.html
+    cggmp21                   https://rustsec.org/advisories/RUSTSEC-2026-0732.html
+    psutil                    https://rustsec.org/advisories/RUSTSEC-2026-0737.html
+    http-types                https://rustsec.org/advisories/RUSTSEC-2026-0742.html
 ---
-As of 2026-12-27, the RustSec Advisory Database contains 258 active advisories for unmaintained packages. Using the above conditions, `cargo-unmaintained` automatically identifies 178 (68%) of them. These results can be reproduced by running the [`rustsec_advisories`] example within this repository.
+As of 2027-01-01, the RustSec Advisory Database contains 261 active advisories for unmaintained packages. Using the above conditions, `cargo-unmaintained` automatically identifies 181 (69%) of them. These results can be reproduced by running the [`rustsec_advisories`] example within this repository.
 ---
 - Of the 80 packages in the RustSec Advisory Database _not_ identified by `cargo-unmaintained`:
   - 14 do not build
