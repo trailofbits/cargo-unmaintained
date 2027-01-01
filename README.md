@@ -20,7 +20,7 @@
 
 <!-- as-of start -->
 
-As of 2026-12-27, the RustSec Advisory Database contains 258 active advisories for unmaintained packages. Using the above conditions, `cargo-unmaintained` automatically identifies 178 (68%) of them. These results can be reproduced by running the [`rustsec_advisories`] example within this repository.
+As of 2027-01-01, the RustSec Advisory Database contains 261 active advisories for unmaintained packages. Using the above conditions, `cargo-unmaintained` automatically identifies 181 (69%) of them. These results can be reproduced by running the [`rustsec_advisories`] example within this repository.
 
 <!-- as-of end -->
 
