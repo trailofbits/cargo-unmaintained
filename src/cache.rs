@@ -1,49 +1,39 @@
-//! On-disk cache
+//! Memory caches with optional disk storage under `cargo-unmaintained/v2`.
 //!
-//! The on-disk cache consists of the following subdirectories:
-//! - `entries`: JSON-encoded [`Entry`]. Each file's name is the associated package's name.
-//! - `repositories`: Cloned repositories. Each subdirectory's name is the hash of the url that was
-//!   cloned.
-//! - `timestamps`: Number of seconds between the Unix epoch and the time when the repository was
-//!   cloned. Filenames are the same as those of the cloned repositories.
-//! - `versions`: JSON-encoded array of [`crates_io_api::Version`]. Each file's name is the
-//!   associated package's name.
-//! - `versions_timestamps`: Number of seconds between the Unix epoch and the time when the versions
-//!   were fetched. Filenames are the same as those of the fetched versions.
-//!
-//! A package's entry is considered current if both of the following conditions are met:
-//! - A url associated with the package was successfully cloned.
-//! - The clone was performed no more than `refresh_age` days ago.
-//!
-//! If either of the above conditions are not met, an attempt is made to refresh the entry.
-//!
-//! A similar statement applies to versions.
-//!
-//! The on-disk cache resides at `$HOME/.cache/cargo-unmaintained/v2`.
+//! Repository clones use URL hashes in `repositories`, with fetch times in
+//! `timestamps`. Versions use crate names in `versions` and `versions_timestamps`.
+//! Existing v2 clones and timestamps remain usable; package-to-URL `entries`
+//! files are no longer needed because repository lookups use URLs in both layers.
 
-use super::{SECS_PER_DAY, USER_AGENT, urls};
-use anyhow::{Context, Result, anyhow, bail, ensure};
-use cargo_metadata::{Package, PackageName};
+use crate::{RepoStatus, SECS_PER_DAY, USER_AGENT, url::Url, urls};
+#[cfg(all(
+    feature = "on-disk-cache",
+    feature = "crates-index",
+    not(feature = "tame-index"),
+    not(windows)
+))]
+use anyhow::Context;
+use anyhow::{Result, anyhow, bail, ensure};
+use cargo_metadata::Package;
 use crates_io_api::{SyncClient, Version};
 use elaborate::std::{
-    fs::{create_dir_all_wc, read_to_string_wc, remove_dir_all_wc, remove_file_wc, write_wc},
+    fs::{create_dir_all_wc, read_to_string_wc, remove_dir_all_wc, write_wc},
     path::PathContext,
     process::CommandContext,
     time::SystemTimeContext,
 };
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Serialize, de::DeserializeOwned};
 use std::{
     borrow::Borrow,
-    cell::{OnceCell, RefCell},
+    cell::OnceCell,
     collections::HashMap,
-    fs::File,
     hash::Hash,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    str::FromStr,
     sync::LazyLock,
     time::{Duration, SystemTime},
 };
+
 use tempfile::{TempDir, tempdir};
 
 const DEFAULT_REFRESH_AGE: u64 = 30;
@@ -70,19 +60,6 @@ pub(crate) struct Cache<K, V> {
     expiration: Option<(PathBuf, Duration)>,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
-struct Entry {
-    named_url: String,
-    cloned_url: String,
-}
-
-pub(crate) struct RepositoryCache {
-    tempdir: Option<TempDir>,
-    refresh_age: u64, // days
-    entries: HashMap<PackageName, Entry>,
-    repository_timestamps: HashMap<String, SystemTime>,
-}
-
 struct Storage {
     base: PathBuf,
     // Keep temporary clones alive for the lifetime of the caches.
@@ -90,7 +67,6 @@ struct Storage {
 }
 
 thread_local! {
-    static CACHE_ONCE_CELL: RefCell<OnceCell<RepositoryCache>> = const { RefCell::new(OnceCell::new()) };
     static STORAGE: OnceCell<Storage> = const { OnceCell::new() };
 }
 
@@ -140,240 +116,106 @@ fn refresh_age() -> Duration {
     )
 }
 
-pub fn with_cache<T>(f: impl FnOnce(&mut RepositoryCache) -> T) -> T {
-    CACHE_ONCE_CELL.with_borrow_mut(|once_cell| {
-        let _: &RepositoryCache = once_cell.get_or_init(|| {
-            #[cfg(all(feature = "on-disk-cache", not(windows)))]
-            let temporary = crate::opts::get().no_cache;
-
-            #[cfg(any(not(feature = "on-disk-cache"), windows))]
-            let temporary = true;
-
-            #[allow(clippy::panic)]
-            RepositoryCache::new(
-                temporary,
-                std::cmp::min(DEFAULT_REFRESH_AGE, crate::opts::get().max_age),
-            )
-            .unwrap_or_else(|error| panic!("failed to create on-disk repository cache: {error}"))
-        });
-
-        #[allow(clippy::unwrap_used)]
-        let cache = once_cell.get_mut().unwrap();
-
-        f(cache)
-    })
-}
-
-impl RepositoryCache {
-    fn new(temporary: bool, refresh_age: u64) -> Result<Self> {
-        let tempdir = if temporary {
-            tempdir()
-                .map(Option::Some)
-                .with_context(|| "failed to create temporary directory")?
-        } else {
-            None
-        };
-        Ok(Self {
-            tempdir,
-            refresh_age,
-            entries: HashMap::new(),
-            repository_timestamps: HashMap::new(),
-        })
+impl Cache<Url<'static>, RepoStatus<'static, PathBuf>> {
+    pub fn repositories() -> Self {
+        with_storage(|base| Self::repositories_at(base, refresh_age()))
     }
 
-    #[cfg_attr(dylint_lib = "general", allow(non_local_effect_before_unhandled_error))]
-    pub fn clone_repository(&mut self, pkg: &Package) -> Result<(String, PathBuf)> {
-        // smoelius: Ignore any errors that may occur while reading/deserializing.
-        if let Ok(entry) = self.entry(pkg)
-            && self
-                .repository_is_current(&entry.cloned_url)
-                .unwrap_or_default()
-        {
-            let repo_dir = self.repositories_dir().join(url_digest(&entry.cloned_url));
-            return Ok((entry.cloned_url, repo_dir));
+    fn repositories_at(base: &Path, age: Duration) -> Self {
+        let mut cache = Self::with_codec(
+            base,
+            Some("repositories"),
+            |url, path| {
+                ensure!(path.try_exists_wc()?, "missing repository");
+                Ok(RepoStatus::Success(
+                    Url::from(url).leak(),
+                    path.to_path_buf(),
+                ))
+            },
+            |path, status| {
+                // Git writes the clone directly to its destination. Persist its
+                // timestamp only after a successful clone or fetch.
+                ensure!(
+                    status.as_success().is_some_and(|(_, value)| value == path),
+                    "repository was not fetched into its cache directory"
+                );
+                Ok(())
+            },
+        );
+        if let Some(disk) = &mut cache.disk {
+            disk.filename = url_digest;
         }
-
-        let url_and_dir = self.clone_repository_uncached(pkg)?;
-
-        #[allow(clippy::unwrap_used)]
-        let entry = Entry {
-            named_url: pkg.repository.clone().unwrap(),
-            cloned_url: url_and_dir.0.as_str().to_owned(),
-        };
-        self.write_entry(&pkg.name, &entry)?;
-        self.entries.insert(pkg.name.clone(), entry);
-
-        let digest = url_digest(&url_and_dir.0);
-        let timestamp = SystemTime::now();
-        self.write_repository_timestamp(&digest, timestamp)?;
-        self.repository_timestamps.insert(digest, timestamp);
-
-        Ok(url_and_dir)
+        cache.expiring(base.join("timestamps"), age)
     }
 
-    fn clone_repository_uncached(&mut self, pkg: &Package) -> Result<(String, PathBuf)> {
-        // smoelius: The next `lock_path` locks the entire cache. This is needed for the `snapbox`
-        // tests, because they run concurrently. I am not sure how much contention this locking
-        // causes.
-        let _lock: File;
-        #[cfg(all(
-            feature = "on-disk-cache",
-            feature = "crates-index",
-            not(feature = "tame-index"),
-            not(windows)
-        ))]
-        if self.tempdir.is_none() {
-            _lock = crate::flock::lock_path(&CACHE_DIRECTORY)
-                .with_context(|| format!("failed to lock `{}`", CACHE_DIRECTORY.display()))?;
-        }
-
+    pub fn clone_repository(&mut self, pkg: &Package) -> Result<RepoStatus<'static, PathBuf>> {
         let mut errors = Vec::new();
-        let mut urls = urls(pkg).into_iter().peekable();
-        while let Some(url) = urls.peek() {
-            let repo_dir = self.repositories_dir().join(url_digest(url.as_str()));
-            let exists = repository_existence(&repo_dir)?;
-            let mut command = if exists {
-                let branch_name = branch_name(&repo_dir)?;
-                let mut command = Command::new("git");
-                command.args([
-                    "fetch",
-                    "--update-head-ok",
-                    "origin",
-                    &format!("{branch_name}:{branch_name}"),
-                ]);
-                command.current_dir(&repo_dir);
-                command
-            } else {
-                let mut command = Command::new("git");
-                // smoelius: The full repository is no longer checked out.
-                command.args([
-                    "clone",
-                    "--depth=1",
-                    "--no-checkout",
-                    "--quiet",
-                    url.as_str(),
-                    &repo_dir.to_string_lossy(),
-                ]);
-                command
-            };
-            command
-                .env("GCM_INTERACTIVE", "never")
-                .env("GIT_ASKPASS", "echo")
-                .env("GIT_TERMINAL_PROMPT", "0")
-                .stderr(Stdio::piped());
-            let output = command.output_wc()?;
-            if output.status.success() {
-                return Ok((url.as_str().to_owned(), repo_dir));
+        for url in urls(pkg) {
+            let url = url.leak();
+            let disk = self
+                .disk
+                .as_ref()
+                .ok_or_else(|| anyhow!("missing repository storage"))?;
+            let path = disk.directory.join((disk.filename)(url.as_str()));
+            match self.get_or_fetch(url, || {
+                fetch_repository(url.as_str(), &path)?;
+                Ok(RepoStatus::Success(url, path.clone()))
+            }) {
+                Ok(status) => return Ok(status),
+                Err(error) => errors.push(error.to_string()),
             }
-            let error = String::from_utf8(output.stderr)?;
-            if exists && error.starts_with("fatal: couldn't find remote ref ") {
-                self.purge_one_entry(pkg)?;
-                // smoelius: Verify repository no longer exists and retry with same url.
-                debug_assert!(!repository_existence(&repo_dir)?);
-                continue;
-            }
-            errors.push(error);
-            let _: Option<crate::url::Url> = urls.next();
         }
-        // smoelius: Don't emit duplicate errors.
         errors.dedup();
         Err(anyhow!("{errors:#?}"))
     }
+}
 
-    pub fn purge_one_entry(&mut self, pkg: &Package) -> Result<()> {
-        let entry = self.entry(pkg)?;
-        let digest = url_digest(&entry.cloned_url);
-
-        let path_buf = self.repository_timestamps_dir().join(&digest);
-        remove_file_wc(&path_buf)?;
-        self.repository_timestamps.remove(&digest);
-
-        let path_buf = self.entries_dir().join(pkg.name.as_str());
-        remove_file_wc(&path_buf)?;
-        self.entries.remove(&pkg.name);
-
-        // smoelius: Finally, remove the cloned repository.
-        let path_buf = self.repositories_dir().join(digest);
-        remove_dir_all_wc(&path_buf)?;
-
-        Ok(())
-    }
-
-    fn entry(&mut self, pkg: &Package) -> Result<Entry> {
-        if !self.entries.contains_key(&pkg.name) {
-            let path_buf = self.entries_dir().join(pkg.name.as_str());
-            let contents = read_to_string_wc(&path_buf)?;
-            let entry = serde_json::from_str::<Entry>(&contents)?;
-            ensure!(
-                pkg.repository.as_ref() == Some(&entry.named_url),
-                "`pkg.repository` and `entry.named_url` differ"
-            );
-            self.entries.insert(pkg.name.clone(), entry);
+fn fetch_repository(url: &str, repo_dir: &Path) -> Result<()> {
+    // Serialize repository mutations across processes, as the snapshot tests
+    // can use the same persistent cache concurrently.
+    #[cfg(all(
+        feature = "on-disk-cache",
+        feature = "crates-index",
+        not(feature = "tame-index"),
+        not(windows)
+    ))]
+    let _lock = {
+        let root = repo_dir.ancestors().nth(3).context("missing cache root")?;
+        create_dir_all_wc(root)?;
+        crate::flock::lock_path(root)
+            .with_context(|| format!("failed to lock `{}`", root.display()))?
+    };
+    loop {
+        let exists = repo_dir.try_exists_wc()?;
+        let mut command = Command::new("git");
+        if exists {
+            let branch = branch_name(repo_dir)?;
+            command.args([
+                "fetch",
+                "--update-head-ok",
+                "origin",
+                &format!("{branch}:{branch}"),
+            ]);
+            command.current_dir(repo_dir);
+        } else {
+            command.args(["clone", "--depth=1", "--no-checkout", "--quiet", url]);
+            command.arg(repo_dir);
         }
-        #[allow(clippy::unwrap_used)]
-        Ok(self.entries.get(&pkg.name).cloned().unwrap())
-    }
-
-    fn repository_is_current(&mut self, url: &str) -> Result<bool> {
-        self.repository_timestamp(url).and_then(|timestamp| {
-            let duration = SystemTime::now().duration_since_wc(timestamp)?;
-            Ok(duration.as_secs() < self.refresh_age * SECS_PER_DAY)
-        })
-    }
-
-    fn repository_timestamp(&mut self, url: &str) -> Result<SystemTime> {
-        let digest = url_digest(url);
-        if !self.repository_timestamps.contains_key(&digest) {
-            let path_buf = self.repository_timestamps_dir().join(url_digest(url));
-            let contents = read_to_string_wc(&path_buf)?;
-            let secs = u64::from_str(&contents)?;
-            let timestamp = SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
-            self.repository_timestamps.insert(digest.clone(), timestamp);
+        let output = command
+            .env("GCM_INTERACTIVE", "never")
+            .env("GIT_ASKPASS", "echo")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .stderr(Stdio::piped())
+            .output_wc()?;
+        if output.status.success() {
+            return Ok(());
         }
-        #[allow(clippy::unwrap_used)]
-        Ok(*self.repository_timestamps.get(&digest).unwrap())
-    }
-
-    fn repositories_dir(&self) -> PathBuf {
-        self.base_dir().join("repositories")
-    }
-
-    fn write_entry(&self, pkg_name: &str, entry: &Entry) -> Result<()> {
-        create_dir_all_wc(self.entries_dir())?;
-        let path_buf = self.entries_dir().join(pkg_name);
-        let json = serde_json::to_string_pretty(entry)?;
-        write_wc(&path_buf, json)?;
-        Ok(())
-    }
-
-    fn write_repository_timestamp(&self, digest: &str, timestamp: SystemTime) -> Result<()> {
-        create_dir_all_wc(self.repository_timestamps_dir())?;
-        let path_buf = self.repository_timestamps_dir().join(digest);
-        let duration = timestamp.duration_since_wc(SystemTime::UNIX_EPOCH)?;
-        write_wc(&path_buf, duration.as_secs().to_string())?;
-        Ok(())
-    }
-
-    // smoelius: FIXME: Rename this directory to "repository_timestamps".
-    fn repository_timestamps_dir(&self) -> PathBuf {
-        self.base_dir().join("timestamps")
-    }
-
-    fn entries_dir(&self) -> PathBuf {
-        self.base_dir().join("entries")
-    }
-
-    fn base_dir(&self) -> PathBuf {
-        let base_dir = self.tempdir.as_ref().map(TempDir::path);
-
-        #[cfg(all(feature = "on-disk-cache", not(windows)))]
-        {
-            base_dir.unwrap_or(&CACHE_DIRECTORY).join(VERSION)
+        let error = String::from_utf8(output.stderr)?;
+        if exists && error.starts_with("fatal: couldn't find remote ref ") {
+            remove_dir_all_wc(repo_dir)?;
+            continue;
         }
-
-        #[cfg(any(not(feature = "on-disk-cache"), windows))]
-        #[allow(clippy::unwrap_used)]
-        base_dir.unwrap().to_path_buf()
+        bail!("{error}");
     }
 }
 
@@ -407,10 +249,6 @@ fn base_dir(tempdir: Option<&TempDir>) -> PathBuf {
 
 fn url_digest(url: &str) -> String {
     sha1_smol::Sha1::from(url).hexdigest()
-}
-
-fn repository_existence(repo_dir: &Path) -> Result<bool> {
-    repo_dir.try_exists_wc()
 }
 
 fn branch_name(repo_dir: &Path) -> Result<String> {
@@ -607,7 +445,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
-    use elaborate::std::fs::read_dir_wc;
+    use elaborate::std::{fs::read_dir_wc, path::PathContext};
     use std::cell::Cell;
     use tempfile::tempdir;
 
@@ -733,24 +571,78 @@ mod tests {
         assert!(cache.load(&key).is_none());
         assert_eq!(cache.get_or_fetch(key, || Ok(vec![42])).unwrap(), vec![42]);
     }
-}
+    #[cfg(not(windows))]
+    fn git(path: &Path, args: &[&str]) {
+        assert!(
+            Command::new("git")
+                .args(args)
+                .current_dir(path)
+                .status_wc()
+                .unwrap()
+                .success()
+        );
+    }
 
-#[cfg(all(test, not(windows)))]
-mod repository_tests {
-    // smoelius: The clippy.toml that the `elaborate_disallowed_methods` test uses doesn't have
-    // `allow-unwrap-in-tests = true`.
-    #![allow(clippy::unwrap_used)]
-
-    use super::{DEFAULT_REFRESH_AGE, RepositoryCache};
-    use cargo_metadata::MetadataCommand;
-
+    #[cfg(not(windows))]
     #[test]
-    fn purge_one_entry() {
-        let mut cache = RepositoryCache::new(false, DEFAULT_REFRESH_AGE).unwrap();
-        let metadata = MetadataCommand::new().exec().unwrap();
-        // smoelius: Any package will do. Use the first one that `cargo-unmaintained` relies on.
-        let pkg = metadata.packages.first().unwrap();
-        cache.clone_repository(pkg).unwrap();
-        cache.purge_one_entry(pkg).unwrap();
+    fn repositories_share_memory_and_disk_and_refresh_changed_branches() {
+        let source = tempdir().unwrap();
+        git(
+            source.path(),
+            &["init", "--quiet", "--initial-branch=before"],
+        );
+        git(
+            source.path(),
+            &[
+                "-c",
+                "user.name=Cache test",
+                "-c",
+                "user.email=cache@example.invalid",
+                "commit",
+                "--quiet",
+                "--allow-empty",
+                "-m",
+                "Initial commit",
+            ],
+        );
+        let metadata = cargo_metadata::MetadataCommand::new()
+            .no_deps()
+            .exec()
+            .unwrap();
+        let mut pkg = metadata.root_package().unwrap().clone();
+        pkg.repository = Some(format!("file://{}", source.path().display()));
+        let url = Url::from(pkg.repository.as_deref().unwrap()).leak();
+        let storage = tempdir().unwrap();
+        let base = storage.path().join("v2");
+        let age = Duration::from_secs(3600);
+        let mut cache = Cache::repositories_at(&base, age);
+        let status = cache.clone_repository(&pkg).unwrap();
+        let (_, path) = status.as_success().unwrap();
+        assert_eq!(branch_name(path).unwrap(), "before");
+        let timestamp_path = base.join("timestamps").join(url_digest(url.as_str()));
+        let fetched = read_timestamp(&timestamp_path).unwrap();
+        // A second package with the same URL uses the same cached clone.
+        pkg.name = serde_json::from_str("\"another-package\"").unwrap();
+        assert_eq!(cache.clone_repository(&pkg).unwrap(), status);
+        drop(cache);
+        // A new instance can use the legacy directories without an entries file
+        // or access to the remote repository.
+        let hidden = source.path().join("hidden-git");
+        elaborate::std::fs::rename_wc(source.path().join(".git"), &hidden).unwrap();
+        let mut cache = Cache::repositories_at(&base, age);
+        assert_eq!(cache.clone_repository(&pkg).unwrap(), status);
+        assert_eq!(read_timestamp(&timestamp_path).unwrap(), fetched);
+        elaborate::std::fs::rename_wc(&hidden, source.path().join(".git")).unwrap();
+        // Expired clones fetch again; a renamed remote branch triggers a reclone.
+        git(source.path(), &["branch", "-m", "after"]);
+        cache.expiration = Some((base.join("timestamps"), Duration::ZERO));
+        assert_eq!(cache.clone_repository(&pkg).unwrap(), status);
+        assert_eq!(branch_name(path).unwrap(), "after");
+        // A fresh timestamp with a missing clone is a miss, too.
+        remove_dir_all_wc(path).unwrap();
+        drop(cache);
+        let mut cache = Cache::repositories_at(&base, age);
+        assert_eq!(cache.clone_repository(&pkg).unwrap(), status);
+        assert!(path.try_exists_wc().unwrap());
     }
 }

@@ -267,7 +267,7 @@ thread_local! {
     static GENERAL_STATUS_CACHE: RefCell<Cache<Url<'static>, RepoStatus<'static, ()>>> = RefCell::new(Cache::memory());
     static LATEST_VERSION_CACHE: RefCell<Cache<String, Version>> = RefCell::new(Cache::memory());
     static TIMESTAMP_CACHE: RefCell<Cache<Url<'static>, RepoStatus<'static, SystemTime>>> = RefCell::new(Cache::memory());
-    static REPOSITORY_CACHE: RefCell<HashMap<Url<'static>, RepoStatus<'static, PathBuf>>> = RefCell::new(HashMap::new());
+    static REPOSITORY_CACHE: RefCell<Cache<Url<'static>, RepoStatus<'static, PathBuf>>> = RefCell::new(Cache::repositories());
     static VERSIONS_CACHE: RefCell<Cache<String, Vec<crates_io_api::Version>>> = RefCell::new(Cache::versions());
 }
 
@@ -813,61 +813,51 @@ fn timestamp_from_clone(pkg: &Package) -> Result<RepoStatus<'_, SystemTime>> {
 #[cfg_attr(dylint_lib = "supplementary", allow(commented_out_code))]
 fn clone_repository(pkg: &Package) -> Result<RepoStatus<'_, PathBuf>> {
     let repo_status = REPOSITORY_CACHE.with_borrow_mut(|repository_cache| -> Result<_> {
-        cache::with_cache(|cache| -> Result<_> {
-            // smoelius: Check all urls associated with the package.
-            for url in urls(pkg) {
-                if let Some(repo_status) = repository_cache.get(&url) {
-                    return Ok(repo_status.clone());
-                }
+        // smoelius: Check all urls associated with the package.
+        for url in urls(pkg) {
+            if let Some(repo_status) = repository_cache.load(&url.leak()) {
+                return Ok(repo_status);
             }
-            // smoelius: To make verbose printing easier, "membership" is printed regardless of the
-            // check's purpose, and the `Purpose` type was removed.
-            /* let what = match purpose {
-                Purpose::Membership => "membership",
-                Purpose::Timestamp => "timestamp",
-            }; */
-            verbose::wrap!(
-                || {
-                    let url_and_dir = cache.clone_repository(pkg);
-                    match url_and_dir {
-                        Ok((url_string, repo_dir)) => {
-                            // smoelius: Note the use of `leak` in the next line. But the url is
-                            // acting as a key in a global map, so it is not so bad.
-                            let url = Url::from(url_string.as_str()).leak();
-                            repository_cache
-                                .insert(url, RepoStatus::Success(url, repo_dir.clone()).leak_url());
-                            Ok(RepoStatus::Success(url, repo_dir))
-                        }
-                        Err(error) => {
-                            let repo_status = if let Some(url_string) = &pkg.repository {
-                                let url = url_string.as_str().into();
-                                // smoelius: If cloning failed because the repository does not
-                                // exist, adjust the repo status.
-                                let existence = general_status(&pkg.name, url)?;
-                                let repo_status = if existence.is_failure() {
-                                    existence.map_failure()
-                                } else {
-                                    RepoStatus::Uncloneable(url)
-                                };
-                                warn!("failed to clone `{}`: {}", url_string, error);
-                                repo_status
+        }
+        // smoelius: To make verbose printing easier, "membership" is printed regardless of the
+        // check's purpose, and the `Purpose` type was removed.
+        /* let what = match purpose {
+            Purpose::Membership => "membership",
+            Purpose::Timestamp => "timestamp",
+        }; */
+        verbose::wrap!(
+            || {
+                match repository_cache.clone_repository(pkg) {
+                    Ok(status) => Ok(status),
+                    Err(error) => {
+                        let repo_status = if let Some(url_string) = &pkg.repository {
+                            let url = url_string.as_str().into();
+                            // smoelius: If cloning failed because the repository does not
+                            // exist, adjust the repo status.
+                            let existence = general_status(&pkg.name, url)?;
+                            let repo_status = if existence.is_failure() {
+                                existence.map_failure()
                             } else {
-                                RepoStatus::Unnamed
+                                RepoStatus::Uncloneable(url)
                             };
-                            // smoelius: In the event of failure, set all urls associated with
-                            // the repository.
-                            for url in urls(pkg) {
-                                repository_cache.insert(url.leak(), repo_status.clone().leak_url());
-                            }
-                            Ok(repo_status)
+                            warn!("failed to clone `{}`: {}", url_string, error);
+                            repo_status
+                        } else {
+                            RepoStatus::Unnamed
+                        };
+                        // smoelius: In the event of failure, set all urls associated with
+                        // the repository.
+                        for url in urls(pkg) {
+                            repository_cache.insert(url.leak(), repo_status.clone().leak_url());
                         }
+                        Ok(repo_status)
                     }
-                },
-                RepoStatus::to_membership_string,
-                "membership of `{}` using shallow clone",
-                pkg.name
-            )
-        })
+                }
+            },
+            RepoStatus::to_membership_string,
+            "membership of `{}` using shallow clone",
+            pkg.name
+        )
     })?;
 
     let Some((url, repo_dir)) = repo_status.as_success() else {
