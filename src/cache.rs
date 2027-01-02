@@ -504,6 +504,19 @@ impl<K: Eq + Hash, V> Cache<K, V> {
         }
         Some(&entry.value)
     }
+
+    /// Insert into memory only, e.g. to seed URL aliases from a batch response.
+    pub fn insert(&mut self, key: K, value: V) -> Option<V> {
+        self.memory
+            .insert(
+                key,
+                Cached {
+                    value,
+                    fetched: SystemTime::now(),
+                },
+            )
+            .map(|entry| entry.value)
+    }
 }
 
 impl<K: Eq + Hash + AsRef<str>, V: Serialize + DeserializeOwned> Cache<K, V> {

@@ -263,15 +263,10 @@ thread_local! {
     #[cfg(feature = "tame-index")]
     static INDEX: ManuallyDrop<LazyLock<RemoteSparseIndex>> = ManuallyDrop::new(LazyLock::new(create_index));
     static PROGRESS: RefCell<Option<progress::Progress>> = const { RefCell::new(None) };
-    // smoelius: The next four statics are "in-memory" caches.
-    // smoelius: Note that repositories are (currently) stored in both an in-memory cache and an
-    // on-disk cache. The former is keyed by url; the latter is keyed by package.
-    // smoelius: A reason for having the former is the following. Multiple packages map to the same
-    // url, and multiple urls map to the same shortened url. Thus, a cache keyed by url has a
-    // greater chance of a cache hit.
-    static GENERAL_STATUS_CACHE: RefCell<HashMap<Url<'static>, RepoStatus<'static, ()>>> = RefCell::new(HashMap::new());
-    static LATEST_VERSION_CACHE: RefCell<HashMap<String, Version>> = RefCell::new(HashMap::new());
-    static TIMESTAMP_CACHE: RefCell<HashMap<Url<'static>, RepoStatus<'static, SystemTime>>> = RefCell::new(HashMap::new());
+    // Each cache owns its memory and optional disk storage.
+    static GENERAL_STATUS_CACHE: RefCell<Cache<Url<'static>, RepoStatus<'static, ()>>> = RefCell::new(Cache::memory());
+    static LATEST_VERSION_CACHE: RefCell<Cache<String, Version>> = RefCell::new(Cache::memory());
+    static TIMESTAMP_CACHE: RefCell<Cache<Url<'static>, RepoStatus<'static, SystemTime>>> = RefCell::new(Cache::memory());
     static REPOSITORY_CACHE: RefCell<HashMap<Url<'static>, RepoStatus<'static, PathBuf>>> = RefCell::new(HashMap::new());
     static VERSIONS_CACHE: RefCell<Cache<String, Vec<crates_io_api::Version>>> = RefCell::new(Cache::versions());
 }
@@ -890,40 +885,42 @@ fn clone_repository(pkg: &Package) -> Result<RepoStatus<'_, PathBuf>> {
 
 fn general_status(name: &str, url: Url) -> Result<RepoStatus<'static, ()>> {
     GENERAL_STATUS_CACHE.with_borrow_mut(|general_status_cache| {
+        // Avoid leaking another copy of the URL on a memory hit.
         if let Some(&value) = general_status_cache.get(&url) {
             return Ok(value);
         }
-        let to_string: &dyn Fn(&RepoStatus<'static, ()>) -> String;
-        let (use_github_api, what, how) = if TOKEN_FOUND.load(Ordering::SeqCst)
-            && url.as_str().starts_with("https://github.com/")
-        {
-            to_string = &RepoStatus::to_archival_status_string;
-            (true, "archival status", "GitHub API")
-        } else {
-            to_string = &RepoStatus::to_existence_string;
-            (false, "existence", "HTTP request")
-        };
-        verbose::wrap!(
-            || {
-                let repo_status = if use_github_api {
-                    Github::archival_status(url)
-                } else {
-                    curl::existence(url)
-                }
-                .unwrap_or_else(|error| {
-                    warn!("failed to determine `{}` {}: {}", name, what, error);
-                    RepoStatus::Success(url, ())
-                })
-                .leak_url();
-                general_status_cache.insert(url.leak(), repo_status);
-                Ok(repo_status)
-            },
-            to_string,
-            "{} of `{}` using {}",
-            what,
-            name,
-            how
-        )
+        general_status_cache.get_or_fetch(url.leak(), || {
+            let to_string: &dyn Fn(&RepoStatus<'static, ()>) -> String;
+            let (use_github_api, what, how) = if TOKEN_FOUND.load(Ordering::SeqCst)
+                && url.as_str().starts_with("https://github.com/")
+            {
+                to_string = &RepoStatus::to_archival_status_string;
+                (true, "archival status", "GitHub API")
+            } else {
+                to_string = &RepoStatus::to_existence_string;
+                (false, "existence", "HTTP request")
+            };
+            verbose::wrap!(
+                || {
+                    let repo_status = if use_github_api {
+                        Github::archival_status(url)
+                    } else {
+                        curl::existence(url)
+                    }
+                    .unwrap_or_else(|error| {
+                        warn!("failed to determine `{}` {}: {}", name, what, error);
+                        RepoStatus::Success(url, ())
+                    })
+                    .leak_url();
+                    Ok(repo_status)
+                },
+                to_string,
+                "{} of `{}` using {}",
+                what,
+                name,
+                how
+            )
+        })
     })
 }
 
@@ -1024,53 +1021,51 @@ fn resolved_package<'a>(
 
 fn latest_version(name: &str) -> Result<Version> {
     LATEST_VERSION_CACHE.with_borrow_mut(|latest_version_cache| {
-        if let Some(version) = latest_version_cache.get(name) {
-            return Ok(version.clone());
-        }
-        verbose::wrap!(
-            || {
-                #[cfg(all(feature = "crates-index", not(feature = "tame-index")))]
-                let latest_version = {
-                    let krate = INDEX.with(|index| {
-                        let _ = LazyLock::force(index);
-                        let _lock = lock_index()?;
-                        index
-                            .crate_(name)
-                            .ok_or_else(|| anyhow!("failed to find `{name}` in index"))
-                    })?;
-                    let latest_version_index = krate
-                        .highest_normal_version()
-                        .ok_or_else(|| anyhow!("`{name}` has no normal version"))?;
-                    Version::from_str(latest_version_index.version())?
-                };
-                #[cfg(feature = "tame-index")]
-                let latest_version = {
-                    let krate_name = KrateName::crates_io(name)
-                        .map_err(|e| anyhow!("invalid crate name `{name}`: {e}"))?;
-                    let lock_options = LockOptions::cargo_package_lock(None)
-                        .map_err(|e| anyhow!("failed to create cargo package lock: {e}"))?;
-                    let lock = lock_options
-                        .lock(|_| None)
-                        .map_err(|e| anyhow!("failed to acquire cargo package lock: {e}"))?;
-                    let krate = INDEX.with(|index| {
-                        let _ = LazyLock::force(index);
-                        let krate = index
-                            .krate(krate_name, true, &lock)
-                            .map_err(|e| anyhow!("failed to fetch `{name}` from index: {e}"))?;
-                        krate.ok_or_else(|| anyhow!("failed to find `{name}` in index"))
-                    })?;
-                    let latest_version_index = krate
-                        .highest_normal_version()
-                        .ok_or_else(|| anyhow!("`{name}` has no normal version"))?;
-                    Version::from_str(&latest_version_index.version)?
-                };
-                latest_version_cache.insert(name.to_owned(), latest_version.clone());
-                Ok(latest_version)
-            },
-            ToString::to_string,
-            "latest version of `{}` using crates.io index",
-            name
-        )
+        latest_version_cache.get_or_fetch(name.to_owned(), || {
+            verbose::wrap!(
+                || {
+                    #[cfg(all(feature = "crates-index", not(feature = "tame-index")))]
+                    let latest_version = {
+                        let krate = INDEX.with(|index| {
+                            let _ = LazyLock::force(index);
+                            let _lock = lock_index()?;
+                            index
+                                .crate_(name)
+                                .ok_or_else(|| anyhow!("failed to find `{name}` in index"))
+                        })?;
+                        let latest_version_index = krate
+                            .highest_normal_version()
+                            .ok_or_else(|| anyhow!("`{name}` has no normal version"))?;
+                        Version::from_str(latest_version_index.version())?
+                    };
+                    #[cfg(feature = "tame-index")]
+                    let latest_version = {
+                        let krate_name = KrateName::crates_io(name)
+                            .map_err(|e| anyhow!("invalid crate name `{name}`: {e}"))?;
+                        let lock_options = LockOptions::cargo_package_lock(None)
+                            .map_err(|e| anyhow!("failed to create cargo package lock: {e}"))?;
+                        let lock = lock_options
+                            .lock(|_| None)
+                            .map_err(|e| anyhow!("failed to acquire cargo package lock: {e}"))?;
+                        let krate = INDEX.with(|index| {
+                            let _ = LazyLock::force(index);
+                            let krate = index
+                                .krate(krate_name, true, &lock)
+                                .map_err(|e| anyhow!("failed to fetch `{name}` from index: {e}"))?;
+                            krate.ok_or_else(|| anyhow!("failed to find `{name}` in index"))
+                        })?;
+                        let latest_version_index = krate
+                            .highest_normal_version()
+                            .ok_or_else(|| anyhow!("`{name}` has no normal version"))?;
+                        Version::from_str(&latest_version_index.version)?
+                    };
+                    Ok(latest_version)
+                },
+                ToString::to_string,
+                "latest version of `{}` using crates.io index",
+                name
+            )
+        })
     })
 }
 
