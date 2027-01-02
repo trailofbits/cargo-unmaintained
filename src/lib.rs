@@ -56,7 +56,7 @@ pub mod github;
 pub mod packaging;
 
 mod curl;
-mod on_disk_cache;
+mod cache;
 mod opts;
 mod progress;
 mod serialize;
@@ -292,7 +292,7 @@ pub fn run() -> Result<()> {
 
     #[cfg(all(feature = "on-disk-cache", not(windows)))]
     if opts::get().purge {
-        return on_disk_cache::purge_cache();
+        return cache::purge_cache();
     }
 
     if Github::load_token(|_| Ok(()))? {
@@ -815,7 +815,7 @@ fn timestamp_from_clone(pkg: &Package) -> Result<RepoStatus<'_, SystemTime>> {
 #[cfg_attr(dylint_lib = "supplementary", allow(commented_out_code))]
 fn clone_repository(pkg: &Package) -> Result<RepoStatus<'_, PathBuf>> {
     let repo_status = REPOSITORY_CACHE.with_borrow_mut(|repository_cache| -> Result<_> {
-        on_disk_cache::with_cache(|cache| -> Result<_> {
+        cache::with_cache(|cache| -> Result<_> {
             // smoelius: Check all urls associated with the package.
             for url in urls(pkg) {
                 if let Some(repo_status) = repository_cache.get(&url) {
@@ -1072,7 +1072,7 @@ fn latest_version(name: &str) -> Result<Version> {
 }
 
 fn versions(name: &str) -> Result<Vec<crates_io_api::Version>> {
-    on_disk_cache::with_cache(|cache| -> Result<_> {
+    cache::with_cache(|cache| -> Result<_> {
         verbose::wrap!(
             || { cache.fetch_versions(name) },
             |versions: &[crates_io_api::Version]| format!("{} versions", versions.len()),
