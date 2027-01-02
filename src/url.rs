@@ -14,6 +14,12 @@ impl std::fmt::Display for Url<'_> {
     }
 }
 
+impl AsRef<str> for Url<'_> {
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
+}
+
 impl<'a> From<&'a str> for Url<'a> {
     fn from(value: &'a str) -> Self {
         Self(value)

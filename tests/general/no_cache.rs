@@ -2,7 +2,7 @@
 
 use assert_cmd::cargo::cargo_bin;
 use elaborate::std::{path::PathContext, process::CommandContext};
-use std::{path::Path, process::Command};
+use std::process::Command;
 use tempfile::tempdir;
 
 /// The package to use for testing
@@ -23,8 +23,7 @@ fn test_no_cache() {
     // Define paths for verification
     let cache_root_path = cache_dir.path().join("cargo-unmaintained");
     let cache_version_path = cache_root_path.join(CACHE_VERSION);
-    let entries_path = cache_version_path.join("entries");
-    let package_entry_path = entries_path.join(TEST_PACKAGE);
+    let repositories_path = cache_version_path.join("repositories");
 
     // Helper function to run cargo-unmaintained with specified arguments
     let run_command = |args: &[&str]| {
@@ -42,32 +41,41 @@ fn test_no_cache() {
         cmd.output_wc().unwrap();
     };
 
-    // Helper function to check if the package entry exists in the cache
-    let entry_exists = || Path::new(&package_entry_path).try_exists_wc().unwrap();
+    // Helper function to check if the repository storage exists in the cache
+    let repositories_exist = || repositories_path.try_exists_wc().unwrap();
 
-    // Initial check - cache entry should not exist yet
-    assert!(!entry_exists(), "Cache entry should not exist initially");
+    // Initial check - repository storage should not exist yet
+    assert!(
+        !repositories_exist(),
+        "Repository storage should not exist initially"
+    );
 
     // Step 1: Populate the cache with a normal run
     run_command(&[]);
 
     // Verify cache was populated
-    assert!(entry_exists(), "Cache entry should exist after initial run");
+    assert!(
+        repositories_exist(),
+        "Repository storage should exist after initial run"
+    );
 
     // Step 2: Run with --no-cache
     run_command(&["--no-cache"]);
 
-    // Verify cache entry still exists (--no-cache shouldn't affect it)
+    // Verify repository storage still exists (--no-cache shouldn't affect it)
     assert!(
-        entry_exists(),
-        "Cache entry should still exist after --no-cache run"
+        repositories_exist(),
+        "Repository storage should still exist after --no-cache run"
     );
 
     // Step 3: Purge the cache
     run_command(&["--purge"]);
 
     // Verify cache was purged
-    assert!(!entry_exists(), "Cache entry should not exist after purge");
+    assert!(
+        !repositories_exist(),
+        "Repository storage should not exist after purge"
+    );
     assert!(
         !cache_root_path.try_exists_wc().unwrap(),
         "Cache directory should not exist after purge"
@@ -77,5 +85,8 @@ fn test_no_cache() {
     run_command(&[]);
 
     // Verify cache was recreated
-    assert!(entry_exists(), "Cache entry should exist after final run");
+    assert!(
+        repositories_exist(),
+        "Repository storage should exist after final run"
+    );
 }
