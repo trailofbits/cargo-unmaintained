@@ -31,11 +31,13 @@ use elaborate::std::{
     process::CommandContext,
     time::SystemTimeContext,
 };
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
+    borrow::Borrow,
     cell::{OnceCell, RefCell},
     collections::HashMap,
     fs::File,
+    hash::Hash,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     str::FromStr,
@@ -44,9 +46,29 @@ use std::{
 };
 use tempfile::{TempDir, tempdir};
 
-const DEFAULT_REFRESH_AGE: u64 = 30; // days
-
+const DEFAULT_REFRESH_AGE: u64 = 30;
 const RATE_LIMIT: Duration = Duration::from_secs(1);
+
+struct Cached<V> {
+    value: V,
+    fetched: SystemTime,
+}
+
+struct Disk<V> {
+    directory: PathBuf,
+    filename: fn(&str) -> String,
+    read: fn(&str, &Path) -> Result<V>,
+    write: fn(&Path, &V) -> Result<()>,
+}
+
+/// A cache for one kind of data. Fetch callbacks run only on a cache miss;
+/// failed fetches are not cached. Missing, corrupt, and expired disk entries
+/// are treated as misses, while write errors are returned to the caller.
+pub(crate) struct Cache<K, V> {
+    memory: HashMap<K, Cached<V>>,
+    disk: Option<Disk<V>>,
+    expiration: Option<(PathBuf, Duration)>,
+}
 
 #[derive(Clone, Deserialize, Serialize)]
 struct Entry {
@@ -54,16 +76,22 @@ struct Entry {
     cloned_url: String,
 }
 
-pub(crate) struct Cache {
+pub(crate) struct RepositoryCache {
     tempdir: Option<TempDir>,
     refresh_age: u64, // days
     entries: HashMap<PackageName, Entry>,
     repository_timestamps: HashMap<String, SystemTime>,
-    versions_with_timestamps: HashMap<String, (Vec<Version>, SystemTime)>,
+}
+
+struct Storage {
+    base: PathBuf,
+    // Keep temporary clones alive for the lifetime of the caches.
+    _tempdir: Option<TempDir>,
 }
 
 thread_local! {
-    static CACHE_ONCE_CELL: RefCell<OnceCell<Cache>> = const { RefCell::new(OnceCell::new()) };
+    static CACHE_ONCE_CELL: RefCell<OnceCell<RepositoryCache>> = const { RefCell::new(OnceCell::new()) };
+    static STORAGE: OnceCell<Storage> = const { OnceCell::new() };
 }
 
 #[cfg(all(feature = "on-disk-cache", not(windows)))]
@@ -88,9 +116,33 @@ const VERSION: &str = "v2";
 static CRATES_IO_SYNC_CLIENT: LazyLock<SyncClient> =
     LazyLock::new(|| SyncClient::new(USER_AGENT, RATE_LIMIT).unwrap());
 
-pub fn with_cache<T>(f: impl FnOnce(&mut Cache) -> T) -> T {
+fn with_storage<T>(f: impl FnOnce(&Path) -> T) -> T {
+    STORAGE.with(|cell| {
+        let storage = cell.get_or_init(|| {
+            #[cfg(all(feature = "on-disk-cache", not(windows)))]
+            let temporary = crate::opts::get().no_cache;
+            #[cfg(any(not(feature = "on-disk-cache"), windows))]
+            let temporary = true;
+            #[allow(clippy::expect_used)]
+            let tempdir = temporary.then(|| tempdir().expect("failed to create temporary cache"));
+            Storage {
+                base: base_dir(tempdir.as_ref()),
+                _tempdir: tempdir,
+            }
+        });
+        f(&storage.base)
+    })
+}
+
+fn refresh_age() -> Duration {
+    Duration::from_secs(
+        std::cmp::min(DEFAULT_REFRESH_AGE, crate::opts::get().max_age) * SECS_PER_DAY,
+    )
+}
+
+pub fn with_cache<T>(f: impl FnOnce(&mut RepositoryCache) -> T) -> T {
     CACHE_ONCE_CELL.with_borrow_mut(|once_cell| {
-        let _: &Cache = once_cell.get_or_init(|| {
+        let _: &RepositoryCache = once_cell.get_or_init(|| {
             #[cfg(all(feature = "on-disk-cache", not(windows)))]
             let temporary = crate::opts::get().no_cache;
 
@@ -98,7 +150,7 @@ pub fn with_cache<T>(f: impl FnOnce(&mut Cache) -> T) -> T {
             let temporary = true;
 
             #[allow(clippy::panic)]
-            Cache::new(
+            RepositoryCache::new(
                 temporary,
                 std::cmp::min(DEFAULT_REFRESH_AGE, crate::opts::get().max_age),
             )
@@ -112,7 +164,7 @@ pub fn with_cache<T>(f: impl FnOnce(&mut Cache) -> T) -> T {
     })
 }
 
-impl Cache {
+impl RepositoryCache {
     fn new(temporary: bool, refresh_age: u64) -> Result<Self> {
         let tempdir = if temporary {
             tempdir()
@@ -126,7 +178,6 @@ impl Cache {
             refresh_age,
             entries: HashMap::new(),
             repository_timestamps: HashMap::new(),
-            versions_with_timestamps: HashMap::new(),
         })
     }
 
@@ -230,21 +281,6 @@ impl Cache {
     }
 
     pub fn purge_one_entry(&mut self, pkg: &Package) -> Result<()> {
-        // smoelius: `versions` and `versions_timestamps` will exist only if `fetch_versions` was
-        // called.
-        if self
-            .versions_with_timestamps
-            .contains_key(pkg.name.as_str())
-        {
-            let path_buf = self.versions_dir().join(pkg.name.as_str());
-            remove_file_wc(&path_buf)?;
-
-            let path_buf = self.versions_timestamps_dir().join(pkg.name.as_str());
-            remove_file_wc(&path_buf)?;
-
-            self.versions_with_timestamps.remove(pkg.name.as_str());
-        }
-
         let entry = self.entry(pkg)?;
         let digest = url_digest(&entry.cloned_url);
 
@@ -261,82 +297,6 @@ impl Cache {
         remove_dir_all_wc(&path_buf)?;
 
         Ok(())
-    }
-
-    pub fn fetch_versions(&mut self, name: &str) -> Result<Vec<Version>> {
-        // smoelius: Ignore any errors that may occur while reading/deserializing.
-        if let Ok(versions) = self.versions(name)
-            && self.versions_are_current(name).unwrap_or_default()
-        {
-            return Ok(versions);
-        }
-
-        let crate_response = CRATES_IO_SYNC_CLIENT.get_crate(name)?;
-        // smoelius: Avoid using anything other than `versions` from `CrateResponse`. In particular,
-        // avoid using `crate_data`. The same data should be available in the crates.io index.
-        let versions = crate_response.versions;
-        self.write_versions(name, &versions)?;
-
-        let timestamp = SystemTime::now();
-        self.write_versions_timestamp(name, timestamp)?;
-
-        self.versions_with_timestamps
-            .insert(name.to_owned(), (versions.clone(), timestamp));
-
-        Ok(versions)
-    }
-
-    fn versions(&mut self, name: &str) -> Result<Vec<Version>> {
-        self.versions_with_timestamp(name)
-            .map(|(versions, _)| versions)
-    }
-
-    fn versions_are_current(&mut self, url: &str) -> Result<bool> {
-        self.versions_timestamp(url).and_then(|timestamp| {
-            let duration = SystemTime::now().duration_since_wc(timestamp)?;
-            Ok(duration.as_secs() < self.refresh_age * SECS_PER_DAY)
-        })
-    }
-
-    fn versions_timestamp(&mut self, name: &str) -> Result<SystemTime> {
-        self.versions_with_timestamp(name)
-            .map(|(_, timestamp)| timestamp)
-    }
-
-    fn versions_with_timestamp(&mut self, name: &str) -> Result<(Vec<Version>, SystemTime)> {
-        if !self.versions_with_timestamps.contains_key(name) {
-            let path_buf = self.versions_timestamps_dir().join(name);
-            let contents = read_to_string_wc(&path_buf)?;
-            let versions = serde_json::from_str::<Vec<Version>>(&contents)?;
-            self.versions_with_timestamps
-                .insert(name.to_owned(), (versions, SystemTime::now()));
-        }
-        #[allow(clippy::unwrap_used)]
-        Ok(self.versions_with_timestamps.get(name).cloned().unwrap())
-    }
-
-    fn write_versions(&self, name: &str, versions: &[Version]) -> Result<()> {
-        create_dir_all_wc(self.versions_dir())?;
-        let path_buf = self.versions_dir().join(name);
-        let json = serde_json::to_string_pretty(versions)?;
-        write_wc(&path_buf, json)?;
-        Ok(())
-    }
-
-    fn write_versions_timestamp(&self, name: &str, timestamp: SystemTime) -> Result<()> {
-        create_dir_all_wc(self.versions_timestamps_dir())?;
-        let path_buf = self.versions_timestamps_dir().join(name);
-        let duration = timestamp.duration_since_wc(SystemTime::UNIX_EPOCH)?;
-        write_wc(&path_buf, duration.as_secs().to_string())?;
-        Ok(())
-    }
-
-    fn versions_dir(&self) -> PathBuf {
-        self.base_dir().join("versions")
-    }
-
-    fn versions_timestamps_dir(&self) -> PathBuf {
-        self.base_dir().join("versions_timestamps")
     }
 
     fn entry(&mut self, pkg: &Package) -> Result<Entry> {
@@ -417,6 +377,34 @@ impl Cache {
     }
 }
 
+impl Cache<String, Vec<Version>> {
+    pub fn versions() -> Self {
+        with_storage(|base| {
+            Self::new(base, Some("versions"))
+                .expiring(base.join("versions_timestamps"), refresh_age())
+        })
+    }
+
+    pub fn fetch_versions(&mut self, name: &str) -> Result<Vec<Version>> {
+        self.get_or_fetch(name.to_owned(), || {
+            Ok(CRATES_IO_SYNC_CLIENT.get_crate(name)?.versions)
+        })
+    }
+}
+
+fn base_dir(tempdir: Option<&TempDir>) -> PathBuf {
+    let base = tempdir.map(TempDir::path);
+    #[cfg(all(feature = "on-disk-cache", not(windows)))]
+    {
+        base.unwrap_or_else(|| &CACHE_DIRECTORY).join(VERSION)
+    }
+    #[cfg(any(not(feature = "on-disk-cache"), windows))]
+    #[allow(clippy::unwrap_used)]
+    {
+        base.unwrap().to_path_buf()
+    }
+}
+
 fn url_digest(url: &str) -> String {
     sha1_smol::Sha1::from(url).hexdigest()
 }
@@ -466,25 +454,290 @@ pub fn purge_cache() -> Result<()> {
 
     Ok(())
 }
+impl<K: Eq + Hash, V> Cache<K, V> {
+    /// Memory-only caches do not require serialization support.
+    pub fn memory() -> Self {
+        Self {
+            memory: HashMap::new(),
+            disk: None,
+            expiration: None,
+        }
+    }
+
+    /// Supply disk read and write callbacks for data with a custom representation.
+    pub fn with_codec(
+        base: &Path,
+        subdirectory: Option<&str>,
+        read: fn(&str, &Path) -> Result<V>,
+        write: fn(&Path, &V) -> Result<()>,
+    ) -> Self
+    where
+        K: AsRef<str>,
+    {
+        Self {
+            disk: subdirectory.map(|name| Disk {
+                directory: base.join(name),
+                filename: str::to_owned,
+                read,
+                write,
+            }),
+            ..Self::memory()
+        }
+    }
+
+    /// Keep freshness metadata in the existing v2 timestamp directory.
+    pub fn expiring(mut self, timestamps: PathBuf, age: Duration) -> Self {
+        self.expiration = Some((timestamps, age));
+        self
+    }
+
+    pub fn get<Q: ?Sized + Eq + Hash>(&self, key: &Q) -> Option<&V>
+    where
+        K: Borrow<Q>,
+    {
+        let entry = self.memory.get(key)?;
+        if let Some((_, age)) = &self.expiration {
+            let elapsed = SystemTime::now().duration_since_wc(entry.fetched).ok()?;
+            if elapsed >= *age {
+                return None;
+            }
+        }
+        Some(&entry.value)
+    }
+}
+
+impl<K: Eq + Hash + AsRef<str>, V: Serialize + DeserializeOwned> Cache<K, V> {
+    /// `base` is the v2 cache root (or a temporary root when persistence is
+    /// disabled). `None` selects memory-only storage.
+    pub fn new(base: &Path, subdirectory: Option<&str>) -> Self {
+        Self::with_codec(
+            base,
+            subdirectory,
+            |_, path| Ok(serde_json::from_str(&read_to_string_wc(path)?)?),
+            |path, value| {
+                write_wc(path, serde_json::to_string_pretty(value)?)?;
+                Ok(())
+            },
+        )
+    }
+}
+
+impl<K: Eq + Hash + Clone + AsRef<str>, V: Clone> Cache<K, V> {
+    pub fn load(&mut self, key: &K) -> Option<V> {
+        if let Some(value) = self.get(key) {
+            return Some(value.clone());
+        }
+        let disk = self.disk.as_ref()?;
+        let fetched = if let Some((directory, age)) = &self.expiration {
+            let fetched = read_timestamp(&directory.join((disk.filename)(key.as_ref()))).ok()?;
+            if SystemTime::now().duration_since_wc(fetched).ok()? >= *age {
+                return None;
+            }
+            fetched
+        } else {
+            SystemTime::now()
+        };
+        let value = (disk.read)(
+            key.as_ref(),
+            &disk.directory.join((disk.filename)(key.as_ref())),
+        )
+        .ok()?;
+        self.memory.insert(
+            key.clone(),
+            Cached {
+                value: value.clone(),
+                fetched,
+            },
+        );
+        Some(value)
+    }
+
+    pub fn store(&mut self, key: K, value: V) -> Result<()> {
+        let fetched = SystemTime::now();
+        if let Some(disk) = &self.disk {
+            create_dir_all_wc(&disk.directory)?;
+            (disk.write)(&disk.directory.join((disk.filename)(key.as_ref())), &value)?;
+            if let Some((directory, _)) = &self.expiration {
+                create_dir_all_wc(directory)?;
+                write_timestamp(&directory.join((disk.filename)(key.as_ref())), &fetched)?;
+            }
+        }
+        self.memory.insert(key, Cached { value, fetched });
+        Ok(())
+    }
+
+    pub fn get_or_fetch(&mut self, key: K, fetch: impl FnOnce() -> Result<V>) -> Result<V> {
+        if let Some(value) = self.load(&key) {
+            return Ok(value);
+        }
+        let value = fetch()?;
+        self.store(key, value.clone())?;
+        Ok(value)
+    }
+}
+
+pub(crate) fn read_timestamp(path: &Path) -> Result<SystemTime> {
+    let secs = read_to_string_wc(path)?.parse()?;
+    SystemTime::UNIX_EPOCH.checked_add_wc(Duration::from_secs(secs))
+}
+
+pub(crate) fn write_timestamp(path: &Path, timestamp: &SystemTime) -> Result<()> {
+    let secs = timestamp
+        .duration_since_wc(SystemTime::UNIX_EPOCH)?
+        .as_secs();
+    write_wc(path, secs.to_string())?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use elaborate::std::fs::read_dir_wc;
+    use std::cell::Cell;
+    use tempfile::tempdir;
+
+    #[test]
+    fn memory_then_disk_then_fetch() {
+        let dir = tempdir().unwrap();
+        let calls = Cell::new(0);
+        let fetch = || {
+            calls.set(calls.get() + 1);
+            Ok(vec![42_u64])
+        };
+        let key = "crate".to_owned();
+        let mut cache = Cache::new(dir.path(), Some("versions"));
+        assert_eq!(cache.get_or_fetch(key.clone(), fetch).unwrap(), vec![42]);
+        // A disk edit must not override an in-memory hit.
+        write_wc(dir.path().join("versions/crate"), "[7]").unwrap();
+        assert_eq!(cache.get_or_fetch(key.clone(), fetch).unwrap(), vec![42]);
+        drop(cache);
+        let mut cache = Cache::new(dir.path(), Some("versions"));
+        assert_eq!(cache.get_or_fetch(key, fetch).unwrap(), vec![7]);
+        assert_eq!(calls.get(), 1);
+    }
+
+    #[test]
+    fn memory_only_neither_reads_nor_writes_disk() {
+        let dir = tempdir().unwrap();
+        let mut cache = Cache::<String, Vec<u64>>::new(dir.path(), None);
+        let key = "crate".to_owned();
+        cache.get_or_fetch(key.clone(), || Ok(vec![42])).unwrap();
+        assert_eq!(
+            cache
+                .get_or_fetch(key, || anyhow::bail!("unexpected fetch"))
+                .unwrap(),
+            vec![42]
+        );
+        assert_eq!(read_dir_wc(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn reads_legacy_json_and_timestamp_without_resetting_age() {
+        let dir = tempdir().unwrap();
+        let timestamps = dir.path().join("versions_timestamps");
+        create_dir_all_wc(dir.path().join("versions")).unwrap();
+        create_dir_all_wc(&timestamps).unwrap();
+        write_wc(dir.path().join("versions/crate"), "[42]").unwrap();
+        let fetched = SystemTime::now() - Duration::from_secs(60);
+        write_timestamp(&timestamps.join("crate"), &fetched).unwrap();
+        let mut cache = Cache::<String, Vec<u64>>::new(dir.path(), Some("versions"))
+            .expiring(timestamps.clone(), Duration::from_secs(120));
+        let key = "crate".to_owned();
+        assert_eq!(
+            cache
+                .get_or_fetch(key.clone(), || anyhow::bail!("unexpected fetch"))
+                .unwrap(),
+            vec![42]
+        );
+        assert_eq!(
+            cache.memory[&key].fetched,
+            read_timestamp(&timestamps.join("crate")).unwrap()
+        );
+        // Expiration applies to memory hits too, using the original disk age.
+        cache.expiration = Some((timestamps, Duration::from_secs(30)));
+        assert_eq!(cache.get_or_fetch(key, || Ok(vec![7])).unwrap(), vec![7]);
+    }
+
+    #[test]
+    fn invalid_disk_entries_are_refetched() {
+        let dir = tempdir().unwrap();
+        let timestamps = dir.path().join("versions_timestamps");
+        create_dir_all_wc(dir.path().join("versions")).unwrap();
+        create_dir_all_wc(&timestamps).unwrap();
+        let key = "crate".to_owned();
+        for (data, timestamp) in [
+            ("not json", "0".to_owned()),
+            ("[42]", "not a timestamp".to_owned()),
+            ("[42]", "0".to_owned()),
+            ("[42]", "18446744073709551615".to_owned()),
+            (
+                "[42]",
+                (SystemTime::now()
+                    .duration_since_wc(SystemTime::UNIX_EPOCH)
+                    .unwrap()
+                    .as_secs()
+                    + 3600)
+                    .to_string(),
+            ),
+            (
+                "not json",
+                SystemTime::now()
+                    .duration_since_wc(SystemTime::UNIX_EPOCH)
+                    .unwrap()
+                    .as_secs()
+                    .to_string(),
+            ),
+        ] {
+            write_wc(dir.path().join("versions/crate"), data).unwrap();
+            write_wc(timestamps.join("crate"), timestamp).unwrap();
+            let mut cache = Cache::<String, Vec<u64>>::new(dir.path(), Some("versions"))
+                .expiring(timestamps.clone(), Duration::from_secs(120));
+            assert_eq!(
+                cache.get_or_fetch(key.clone(), || Ok(vec![7])).unwrap(),
+                vec![7]
+            );
+            assert_eq!(
+                serde_json::from_str::<Vec<u64>>(
+                    &read_to_string_wc(dir.path().join("versions/crate")).unwrap()
+                )
+                .unwrap(),
+                vec![7]
+            );
+        }
+    }
+
+    #[test]
+    fn failed_fetch_is_retried() {
+        let mut cache = Cache::<String, Vec<u64>>::memory();
+        let key = "crate".to_owned();
+        assert!(
+            cache
+                .get_or_fetch(key.clone(), || anyhow::bail!("network failure"))
+                .is_err()
+        );
+        assert!(cache.load(&key).is_none());
+        assert_eq!(cache.get_or_fetch(key, || Ok(vec![42])).unwrap(), vec![42]);
+    }
+}
 
 #[cfg(all(test, not(windows)))]
-mod tests {
+mod repository_tests {
     // smoelius: The clippy.toml that the `elaborate_disallowed_methods` test uses doesn't have
     // `allow-unwrap-in-tests = true`.
     #![allow(clippy::unwrap_used)]
 
-    use super::{Cache, DEFAULT_REFRESH_AGE};
+    use super::{DEFAULT_REFRESH_AGE, RepositoryCache};
     use cargo_metadata::MetadataCommand;
 
     #[test]
     fn purge_one_entry() {
-        let mut cache = Cache::new(false, DEFAULT_REFRESH_AGE).unwrap();
+        let mut cache = RepositoryCache::new(false, DEFAULT_REFRESH_AGE).unwrap();
         let metadata = MetadataCommand::new().exec().unwrap();
         // smoelius: Any package will do. Use the first one that `cargo-unmaintained` relies on.
         let pkg = metadata.packages.first().unwrap();
         cache.clone_repository(pkg).unwrap();
-        // smoelius: Ensure `versions` and `version_timestamps` exist.
-        cache.fetch_versions(&pkg.name).unwrap();
         cache.purge_one_entry(pkg).unwrap();
     }
 }

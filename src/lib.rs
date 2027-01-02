@@ -55,8 +55,10 @@ pub mod flush;
 pub mod github;
 pub mod packaging;
 
-mod curl;
 mod cache;
+use cache::Cache;
+
+mod curl;
 mod opts;
 mod progress;
 mod serialize;
@@ -271,6 +273,7 @@ thread_local! {
     static LATEST_VERSION_CACHE: RefCell<HashMap<String, Version>> = RefCell::new(HashMap::new());
     static TIMESTAMP_CACHE: RefCell<HashMap<Url<'static>, RepoStatus<'static, SystemTime>>> = RefCell::new(HashMap::new());
     static REPOSITORY_CACHE: RefCell<HashMap<Url<'static>, RepoStatus<'static, PathBuf>>> = RefCell::new(HashMap::new());
+    static VERSIONS_CACHE: RefCell<Cache<String, Vec<crates_io_api::Version>>> = RefCell::new(Cache::versions());
 }
 
 static TOKEN_FOUND: AtomicBool = AtomicBool::new(false);
@@ -1072,7 +1075,7 @@ fn latest_version(name: &str) -> Result<Version> {
 }
 
 fn versions(name: &str) -> Result<Vec<crates_io_api::Version>> {
-    cache::with_cache(|cache| -> Result<_> {
+    VERSIONS_CACHE.with_borrow_mut(|cache| -> Result<_> {
         verbose::wrap!(
             || { cache.fetch_versions(name) },
             |versions: &[crates_io_api::Version]| format!("{} versions", versions.len()),
